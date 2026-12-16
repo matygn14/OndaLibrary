@@ -1,4 +1,4 @@
-const MENU_ITEMS = ["Opción 1", "Opción 2", "Opción 3", "Opción 4", "Opción 5"];
+const MENU_ITEMS = ["Archivo", "Opción 2", "Opción 3", "Opción 4", "Opción 5"];
 
 interface TopMenuBarProps {
   onItem?: (index: number) => void;
