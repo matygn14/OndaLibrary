@@ -1,0 +1,421 @@
+GNU GENERAL PUBLIC LICENSE
+Version 3, 29 June 2007
+
+Copyright (C) 2007 Free Software Foundation, Inc. <https://fsf.org/>
+Everyone is permitted to copy and distribute verbatim copies
+of this license document, but changing it is not allowed.
+
+Preamble
+
+The GNU General Public License is a free, copyleft license for
+software and other kinds of works.
+
+The licenses for most software and other practical works are designed
+to take away your freedom to share and change the works. By contrast,
+the GNU General Public License is intended to guarantee your freedom to
+share and change all versions of a program--to make sure it remains free
+software for all its users. We, the Free Software Foundation, use the
+GNU General Public License for most of our software; it applies also to
+any other work released this way by its authors. You can apply it to
+your programs, too.
+
+When we speak of free software, we are referring to freedom, not
+price. Our General Public Licenses are designed to make sure that you
+have the freedom to distribute copies of free software (and charge for
+them if you wish), that you receive source code or can get it easily,
+that you can change the software or use pieces of it in new free
+programs, and that you know you can do these things.
+
+To protect your rights, we need to prevent others from denying you
+these rights or asking you to surrender the rights. Therefore, you have
+certain responsibilities if you distribute copies of the software, or if
+you modify it: responsibilities to respect the freedom of others.
+
+For example, if you distribute copies of such a program, whether
+gratis or for a fee, you must pass on to the recipients the same
+freedoms that you received. You must make sure that they, too, receive
+or can get the source code. And you must show them these terms so they
+know their rights.
+
+Developers that use the GNU GPL protect your rights with two steps:
+(1) assert copyright on the software, and (2) offer you this License
+giving you permission to copy, distribute and/or modify it.
+
+For the developers' and authors' protection, the GPL clearly explains
+that there is no warranty for this free software. For both users' and
+authors' sake, the GPL requires that modified versions be marked as
+changed, so that their reputations will not be affected by problems
+introduced by others.
+
+Finally, some countries do not allow software patents to be
+restricted. The GPL protects users' freedom from being restricted by
+patents.
+
+The precise terms and conditions for copying, distribution and
+modification follow.
+
+TERMS AND CONDITIONS
+
+0. Definitions.
+
+"This License" refers to version 3 of the GNU General Public License.
+
+"Copyright" also means copyright-like laws that apply to other kinds of
+works, such as semiconductor masks.
+
+"The Program" refers to any copyrightable work licensed under this
+License. Each licensee is addressed as "you". "Licensees" and
+"recipients" refer to individuals or organizations that receive the
+Program.
+
+"Modify" means to copy from or adapt all or part of the work in a
+fashion requiring copyright permission, other than the making of an
+exact copy. The resulting work is called a "modified version" of the
+earlier work or a work "based on" the earlier work.
+
+"A covered work" means either the unmodified Program or a work based
+on the Program.
+
+"Propagate" a work means to do anything with it that, without
+permission, would make you liable for infringement under applicable
+copyright law, except executing it on a computer or modifying it in
+private. Propagation includes copying, distribution (with or without
+modification), making available to the public, and in some cases other
+activities as well.
+
+"Convey" a work means any kind of propagation that enables other
+parties to make copies of the work. The phrase "Convey the modified
+version" refers to modifying the work and then conveying it.
+
+"An interactive user interface" means a user interface that can
+respond to user input in a timely way and present information that can
+be interpreted by the user. A covered work includes the work in its
+original source form, and any work derived from the covered work.
+
+1. Source Code.
+
+The "source code" for a work means the preferred form of the work
+for making modifications to it. "Object code" means any non-source
+form of a work.
+
+A "Standard Interface" means an interface that either is an official
+standard defined by a recognized standards body, or, in the case of
+interfaces specified for a particular kind of equipment or service,
+an interface widely used for that kind of equipment or service.
+
+"System Libraries" of an executable work include anything, other
+than the work as a whole, that (a) is included in the normal form of
+packaging a system, and (b) serves only to enable the work to operate
+with a major component, or to implement a standard interface for which
+an implementation is available to the public in source code form. An
+example of a System Library would be the standard C library on a
+Unix-like system, or a particular set of system libraries provided by
+a vendor for a particular kind of hardware or equipment.
+
+The "Corresponding Source" for a work in object code form means all
+the source code needed to generate, install, and (for an executable
+work) run the object code and to modify the work, including scripts to
+control those operations. However, it does not include the work's
+System Libraries, or general-purpose tools or generally available
+free programs that are used unmodified in doing those operations.
+
+2. Basic Permissions.
+
+All rights granted under this License are granted for the term of
+copyright on the Program, and are irrevocable provided the stated
+conditions are met. This License explicitly affirms your permission
+to run the unmodified Program. The output from running a covered work
+is covered by this License only if the output, given its content, is a
+covered work. This License acknowledges that the covered work may be
+conveyed in object code form, and it assures you that you have the
+right to run that object code, or to run the unmodified Program.
+
+You may convey covered work to others without restrictions, so long as
+you give them the same license terms that you received. You must
+license the entire work, as a whole, under this License, to anyone who
+comes into possession of a copy. This License does not permit you to
+remove the terms of this License from copies of the work or to impose
+additional restrictions. You must not require recipients to perform
+any steps that this License does not require.
+
+3. Protecting Users' Legal Rights From Anti-Circumvention Law.
+
+No covered work shall be deemed part of an effective technological
+measure under the Digital Millennium Copyright Act (DMCA) or similar
+laws. Conveying a covered work shall not be deemed to be a
+circumvention of such a measure. Each party shall be free to use the
+covered work for its own purposes, and no party shall be bound to
+respect the "secret" provisions of the other party's code or other
+measures. If a covered work is part of an effective technological
+measure, the conveying of that work does not constitute a
+circumvention of that measure.
+
+4. Conveying Verbatim Copies.
+
+You may convey verbatim copies of the Program's source code as you
+receive it, in any medium, provided that you conspicuously and
+appropriately display on each copy an appropriate copyright notice;
+keep intact all notices stating that this License and any
+non-permissive terms apply to the code; keep intact all notices of
+the absence of any warranty; and give all recipients a copy of this
+License along with the Program.
+
+You may charge any price or no price for each copy that you convey,
+and you may offer support or warranty services for the new copies.
+
+5. Conveying Modified Source Versions.
+
+You may convey a work based on the Program, or the modifications to
+produce it from the Program, in the form of source code under the
+terms of section 4, provided that you also meet all of these conditions:
+
+a) The work must carry prominent notices stating that you modified
+it, and giving a relevant date.
+
+b) The work must carry prominent notices that it is released under
+this License and any conditions imposed under section 3. This notice
+must be effective for all recipients.
+
+c) You must license the entire work, as a whole, under this License,
+to anyone who comes into possession of a copy. This License does not
+permit you to remove the terms of this License from copies of the work
+or to impose additional restrictions. You must not require recipients
+to perform any steps that this License does not require.
+
+d) If the work has interactive user interfaces, each must display
+Appropriate Legal Notices; however, if the Program has interactive
+user interfaces that do not display Appropriate Legal Notices, your
+work need not make them display Appropriate Legal Notices.
+
+6. Conveying Non-Source Forms.
+
+You may convey a covered work in object code form under the terms
+of sections 4 and 5, provided that you also convey the
+machine-readable Corresponding Source under the terms of this License,
+in one of these ways:
+
+a) Convey the object code in, or embodied in, a physical product
+(including a physical distribution medium), accompanied by the
+Corresponding Source fixed on a durable physical medium (such as a
+CD-ROM) usually included with the product. This does not require the
+Corresponding Source to be physically co-located with the object code
+in the product, but the Corresponding Source must be available from
+the product or from the product's environment for the lifetime of the
+product, or as long as the product is offered with the object code.
+
+b) Convey the object code in, or embodied in, a physical product
+(including a physical distribution medium), accompanied by a written
+offer, valid for at least three years and valid for as long as you
+offer spare parts or customer service for that product, to give anyone
+who possesses the object code a copy of the Corresponding Source for
+all the software in the product, on a durable physical medium
+customarily used for software distribution, at a price no greater than
+your reasonable cost of performing this service.
+
+c) Convey individual copies of the object code with a copy of the
+Corresponding Source on a durable physical medium customarily used for
+software distribution, at a price no greater than your reasonable cost
+of performing this service.
+
+d) Convey the object code by offering access from a designated place
+(gratis or for a fee), and offer equivalent access to the Corresponding
+Source in the same way through the same place at no additional charge.
+You need not require the recipients to connect to the Internet to
+obtain the Corresponding Source.
+
+e) Convey the object code using peer-to-peer networks, provided you
+inform other peers where the Corresponding Source is available, and
+you comply with the non-peer-to-peer requirements.
+
+7. Additional Terms.
+
+"Additional permissions" are terms that supplement the terms of this
+License by making exceptions from one or more of its requirements.
+Additional permissions that are applicable to the entire Program shall
+be treated as though they were included in this License, to the extent
+that they are valid under applicable law. If additional permissions
+apply only to part of the Program, you may use those permissions, but
+the additional permissions for that part shall not apply to the
+Program as a whole. You may remove additional permissions from the
+work. If a work has additional permissions, the term "Additional
+permissions" applies to them as a whole.
+
+Notwithstanding any other provision of this License, if you modify a
+covered work, you may choose to remove additional permissions from
+that modified work. If you modify a covered work, and you wish to add
+additional permissions, you may do so.
+
+8. Termination.
+
+You may not propagate or convey a covered work except as expressly
+provided under this License. Any attempt otherwise to propagate or
+convey a covered work voids your rights under this License (including
+any patent licenses granted under the third and fourth paragraphs of
+section 11). However, if you cease all violation of this License, then
+your license from a particular copyright holder is reinstated (a)
+provisionally, unless and until the copyright holder explicitly and
+finally terminates your license, and (b) permanently, if the copyright
+holder fails to notify you of the termination by some reasonable
+means.
+
+9. Acceptance Not Required for Having Copies.
+
+You are not required to accept this License in order to receive or
+run a copy of the Program. Ancestors of a propagator or conveyer of
+a covered work are not necessarily bound by this License. However,
+the rights of a propagator or conveyer of a covered work are only
+guaranteed under this License. You are not required to accept this
+License to receive or run a copy of the Program.
+
+10. Automatic Licensing of Downstream Recipients.
+
+Each time you convey a covered work, the recipient automatically
+receives a license from the original copyright holder to run, modify,
+and propagate that work, subject to this License. You are not
+responsible for the compliance of downstream recipients with this
+License.
+
+11. Patents.
+
+A "contributor" is a copyright holder who makes a contribution by
+authorizing the use of its copyrighted work in the Program. The
+"contributor's patent claims" are the patent claims that the
+contributor controls and are directly relevant to the work in question.
+Each contributor grants to the recipient a non-exclusive, worldwide,
+royalty-free license under the contributor's patent claims that
+contribute to the performance of the work, with the understanding that
+the recipient may use the work,� you may impose
+on the work.
+
+If you convey a covered work, you must waive any patent license
+granted to you by a contributor with respect to the work, to the extent
+that the contribution itself requires the use of the patent. You are
+not required to waive any patent license granted to you by a
+contributor for other uses of the patent.
+
+A patent license is "discriminatory" if it does not include within
+the scope of its license one or more of the elements of the
+corresponding work that are common to the contributor and the
+recipient. You may not convey a covered work under a discriminatory
+patent license. If you have a discriminatory patent license, the
+recipient of the covered work may not have the right to use the work
+under that license.
+
+12. No Surrender of Others' Freedom.
+
+If conditions are imposed on you that make it impossible for you to
+comply with the terms of this License and some other agreement, you
+must not accept those conditions. This License does not permit you to
+impose conditions on a third party that would require them to comply
+with the terms of this License and some other agreement.
+
+13. Use with the GNU Affero General Public License.
+
+Notwithstanding any other provision of this License, you have
+permission to link or combine any covered work with a work licensed
+under version 3 of the GNU Affero General Public License into a single
+combined work, and to convey the resulting work. The terms of this
+License will continue to apply to the part which is the covered work,
+but the special requirements of the GNU Affero General Public License
+will apply to the combination, such as the requirement for network
+interaction.
+
+14. Revised Versions of the GNU General Public License.
+
+The Free Software Foundation may publish revised and/or new versions
+of the GNU General Public License from time to time. Such new versions
+will be similar in spirit to the present version, but may differ in
+detail to address new issues or concerns.
+
+Each version is given a distinguishing version number. If the Program
+specifies that a certain version number of this License "or any later
+version" applies to it, you have the option of following the terms and
+conditions either of that version or of any later version published by
+the Free Software Foundation. If the Program does not specify a
+version number of this License, you may only follow the terms and
+conditions of the version that applies to the Program. You may ask the
+Free Software Foundation for the version of this License that applies
+to the Program.
+
+15. Disclaimer of Warranty.
+
+THERE IS NO WARRANTY FOR THE PROGRAM, TO THE EXTENT PERMITTED BY
+APPLICABLE LAW. EXCEPT WHEN OTHERWISE STATED IN WRITING, COPYRIGHT
+HOLDERS AND/OR OTHER PARTIES PROVIDE THE PROGRAM "AS IS" WITHOUT
+WARRANTY OF ANY KIND, EITHER EXPRESSED OR IMPLIED, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE. THE ENTIRE RISK AS TO THE QUALITY AND PERFORMANCE
+OF THE PROGRAM IS WITH YOU. SHOULD THE PROGRAM PROVE DEFECTIVE, YOU
+ASSUME THE COST OF ALL NECESSARY SERVICES AND REPAIRS.
+
+16. Limitation of Liability.
+
+IN NO EVENT UNLESS REQUIRED BY APPLICABLE LAW OR AGREED TO IN
+WRITING WILL ANY COPYRIGHT HOLDER OR ANY OTHER PARTY BE LIABLE TO YOU
+FOR DAMAGES, INCLUDING ANY GENERAL, SPECIAL, INCIDENTAL OR
+CONSEQUENTIAL DAMAGES ARISING OUT OF THE USE OR INABILITY TO USE THE
+PROGRAM (INCLUDING BUT NOT LIMITED TO LOSS OF DATA OR DATA BEING
+RENDERED UNUSEABLE), EVEN IF SUCH PARTY HAS BEEN ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGES.
+
+17. Interpretation of Sections 15 and 16.
+
+If the disclaimer of warranty and limitation of liability provided
+above cannot be given local legal effect according to their terms,
+reviewing courts shall apply local law that most closely approximates
+the terms of this License. If local law does not allow the disclaimer
+of warranty and limitation of liability to be given local legal effect,
+reviewing courts shall apply local law that most closely approximates
+the terms of this License, producing the same results.
+
+END OF TERMS AND CONDITIONS
+
+How to Apply These Terms to Your New Programs
+
+If you develop a new program, and you want it to be of the greatest
+possible use to the public, the best way to achieve this is to make it
+free software which everyone can redistribute and change under these
+terms.
+
+To do so, attach the following notices to the program. It is safest
+to attach them to the start of each source file to most effectively
+state the exclusion of warranty; and each file should have at least
+the "copyright" line and a pointer to where the full terms are found.
+
+    <one line to give the program's name and a brief idea of what it does.>
+    Copyright (C) <year>  <name of author>
+
+    This program is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    This program is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+Also add information on how to contact you by electronic and paper mail.
+
+If the program does terminal interaction, make it output a short
+notice like this when it starts in an interactive mode:
+
+    <program>  Copyright (C) <year> <name of author>
+    This program comes with ABSOLUTELY NO WARRANTY; for details type `show w'.
+    This program is free software, and you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version. See <https://www.gnu.org/licenses/>.
+
+The hypothetical commands `show w' and `show c' should show the
+appropriate parts of the General Public License. Of course, your
+commands might be different; use whatever commands are appropriate for
+your user interface.
+
+You should also get the copyright holder of any non-free libraries
+you use to consent to the use of their libraries in this free
+program. If you cannot do this, you must modify the program to avoid
+using those libraries.

@@ -1,0 +1,113 @@
+use directories::ProjectDirs;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+use crate::utils::constants::{DEFAULT_BUFFER_SIZE, DEFAULT_SAMPLE_RATE};
+use crate::utils::error::AppError;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppConfig {
+    pub audio: AudioConfig,
+    pub library: LibraryConfig,
+    pub analysis: AnalysisConfig,
+    pub export: ExportConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AudioConfig {
+    pub sample_rate: u32,
+    pub buffer_size: u32,
+    pub device_name: Option<String>,
+    pub use_asio: bool,
+    pub master_gain: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LibraryConfig {
+    pub watch_folders: Vec<PathBuf>,
+    pub auto_analyze_on_import: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AnalysisConfig {
+    pub thread_count: usize,
+    pub priority: String, // "low", "normal", "high"
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExportConfig {
+    pub default_target: String, // "usb", "rekordbox", "serato", "traktor", "engine"
+    pub copy_files: bool,
+    pub convert_format: Option<String>, // "mp3", "aac", etc.
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            audio: AudioConfig {
+                sample_rate: DEFAULT_SAMPLE_RATE,
+                buffer_size: DEFAULT_BUFFER_SIZE,
+                device_name: None,
+                use_asio: cfg!(target_os = "windows"),
+                master_gain: 1.0,
+            },
+            library: LibraryConfig {
+                watch_folders: vec![],
+                auto_analyze_on_import: true,
+            },
+            analysis: AnalysisConfig {
+                thread_count: num_cpus::get(),
+                priority: "normal".into(),
+            },
+            export: ExportConfig {
+                default_target: "usb".into(),
+                copy_files: true,
+                convert_format: None,
+            },
+        }
+    }
+}
+
+impl AppConfig {
+    /// Get the platform-specific config directory
+    fn config_dir() -> Result<PathBuf, AppError> {
+        let proj = ProjectDirs::from("com", "ondalibrary", "OndaLibrary")
+            .ok_or_else(|| AppError::Config("No project dirs found".into()))?;
+        Ok(proj.config_dir().to_path_buf())
+    }
+
+    /// Get the config file path
+    fn config_path() -> Result<PathBuf, AppError> {
+        Ok(Self::config_dir()?.join("config.json"))
+    }
+
+    /// Load configuration from disk
+    pub fn load() -> Result<Self, AppError> {
+        let config_path = Self::config_path()?;
+
+        if config_path.exists() {
+            let content = std::fs::read_to_string(config_path)?;
+            Ok(serde_json::from_str(&content)?)
+        } else {
+            Ok(Self::default())
+        }
+    }
+
+    /// Save configuration to disk
+    pub fn save(&self) -> Result<(), AppError> {
+        let config_dir = Self::config_dir()?;
+        std::fs::create_dir_all(&config_dir)?;
+        let config_path = config_dir.join("config.json");
+        std::fs::write(config_path, serde_json::to_string_pretty(self)?)?;
+        Ok(())
+    }
+
+    /// Get the database path
+    pub fn database_path() -> Result<PathBuf, AppError> {
+        let proj = ProjectDirs::from("com", "ondalibrary", "OndaLibrary")
+            .ok_or_else(|| AppError::Config("No project dirs found".into()))?;
+        let data_dir = proj.data_dir();
+        std::fs::create_dir_all(data_dir)?;
+        Ok(data_dir.join("library.db"))
+    }
+}

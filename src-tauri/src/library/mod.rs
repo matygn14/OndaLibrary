@@ -1,0 +1,216 @@
+//! Library module: track management, playlists, scanning, persistence
+
+pub mod db;
+pub mod migrations;
+pub mod repository;
+pub mod scanner;
+pub mod types;
+
+use crate::library::db::{open_connection, run_migrations};
+use crate::library::repository::{ExportJobRepository, PlaylistRepository, TrackRepository};
+use crate::library::scanner::Scanner;
+use crate::library::types::{
+    AnalysisData, CuePoint, ExportJob, ImportProgress, ImportResult, Page, PagedResult, Playlist,
+    Track, TrackFilter, TrackWithAnalysis,
+};
+use crate::utils::error::{AppResult, LibraryError};
+use rusqlite::Connection;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use tauri::Manager;
+
+/// Main library struct managing all library operations
+#[derive(Clone)]
+#[allow(dead_code)]
+pub struct Library {
+    conn: Arc<Mutex<Connection>>,
+    track_repo: Arc<TrackRepository>,
+    playlist_repo: Arc<PlaylistRepository>,
+    export_job_repo: Arc<ExportJobRepository>,
+    scanner: Arc<Mutex<Scanner>>,
+}
+
+impl Library {
+    /// Initialize library with database at given path
+    pub fn new(db_path: PathBuf) -> AppResult<Self> {
+        let mut conn = open_connection(&db_path)?;
+        run_migrations(&mut conn)?;
+
+        let conn = Arc::new(Mutex::new(conn));
+        let track_repo = Arc::new(TrackRepository::new(conn.clone()));
+        let playlist_repo = Arc::new(PlaylistRepository::new(conn.clone()));
+        let export_job_repo = Arc::new(ExportJobRepository::new(conn.clone()));
+        let scanner = Arc::new(Mutex::new(Scanner::new(track_repo.clone())));
+
+        Ok(Self {
+            conn,
+            track_repo,
+            playlist_repo,
+            export_job_repo,
+            scanner,
+        })
+    }
+
+    /// Get track repository
+    pub fn tracks(&self) -> Arc<TrackRepository> {
+        self.track_repo.clone()
+    }
+
+    /// Get playlist repository
+    pub fn playlists(&self) -> Arc<PlaylistRepository> {
+        self.playlist_repo.clone()
+    }
+
+    /// Get export job repository
+    pub fn export_jobs(&self) -> Arc<ExportJobRepository> {
+        self.export_job_repo.clone()
+    }
+
+    /// Get scanner
+    pub fn scanner(&self) -> Arc<Mutex<Scanner>> {
+        self.scanner.clone()
+    }
+
+    /// List tracks with filtering and pagination
+    pub fn list_tracks(&self, filter: TrackFilter, page: Page) -> AppResult<PagedResult<Track>> {
+        self.track_repo.list(filter, page)
+    }
+
+    /// Get single track by ID
+    pub fn get_track(&self, id: i64) -> AppResult<Option<Track>> {
+        self.track_repo.get(id)
+    }
+
+    /// Get track with analysis data
+    pub fn get_track_with_analysis(&self, id: i64) -> AppResult<Option<TrackWithAnalysis>> {
+        self.track_repo.get_with_analysis(id)
+    }
+
+    /// Import folder (scan and add tracks)
+    #[allow(clippy::await_holding_lock)]
+    pub async fn import_folder(
+        &self,
+        path: PathBuf,
+        progress_tx: tokio::sync::mpsc::UnboundedSender<ImportProgress>,
+    ) -> AppResult<ImportResult> {
+        self.scanner
+            .lock()
+            .unwrap()
+            .scan_folder(&path, progress_tx)
+            .await
+    }
+
+    /// Start watching a folder for changes
+    pub fn start_watch(&self, path: PathBuf) -> AppResult<()> {
+        self.scanner.lock().unwrap().start_watch(&path)
+    }
+
+    /// Stop watching folders
+    pub fn stop_watch(&self) {
+        self.scanner.lock().unwrap().stop_watch()
+    }
+
+    /// Create a new playlist
+    pub fn create_playlist(&self, name: &str, parent_id: Option<i64>) -> AppResult<i64> {
+        self.playlist_repo.create(name, parent_id)
+    }
+
+    /// Add tracks to playlist
+    pub fn add_to_playlist(&self, playlist_id: i64, track_ids: &[i64]) -> AppResult<()> {
+        self.playlist_repo.add_tracks(playlist_id, track_ids)
+    }
+
+    /// Remove tracks from playlist
+    pub fn remove_from_playlist(&self, playlist_id: i64, track_ids: &[i64]) -> AppResult<()> {
+        self.playlist_repo.remove_tracks(playlist_id, track_ids)
+    }
+
+    /// Get playlist tracks
+    pub fn get_playlist_tracks(
+        &self,
+        playlist_id: i64,
+        page: Page,
+    ) -> AppResult<PagedResult<Track>> {
+        self.playlist_repo.get_tracks(playlist_id, page)
+    }
+
+    /// List all playlists
+    pub fn list_playlists(&self) -> AppResult<Vec<Playlist>> {
+        self.playlist_repo.list()
+    }
+
+    /// Delete a playlist
+    pub fn delete_playlist(&self, id: i64) -> AppResult<()> {
+        self.playlist_repo.delete(id)
+    }
+
+    /// Update track metadata
+    pub fn update_track(&self, track: &Track) -> AppResult<()> {
+        self.track_repo.update(track)
+    }
+
+    /// Update track analysis data
+    pub fn update_analysis(&self, track_id: i64, analysis: &AnalysisData) -> AppResult<()> {
+        self.track_repo.update_analysis(track_id, analysis)
+    }
+
+    /// Update cue points for a track
+    pub fn update_cues(&self, track_id: i64, cues: &[CuePoint]) -> AppResult<()> {
+        self.track_repo.update_cues(track_id, cues)
+    }
+
+    /// Get cue points for a track
+    pub fn get_cues(&self, track_id: i64) -> AppResult<Vec<CuePoint>> {
+        self.track_repo.get_cues(track_id)
+    }
+
+    /// Delete a track from library
+    pub fn delete_track(&self, id: i64) -> AppResult<()> {
+        self.track_repo.delete(id)
+    }
+
+    /// Search tracks using FTS5
+    pub fn search_tracks(&self, query: &str, page: Page) -> AppResult<PagedResult<Track>> {
+        self.track_repo.search_fts(query, page)
+    }
+
+    /// Create export job
+    pub fn create_export_job(&self, job: &ExportJob) -> AppResult<i64> {
+        self.export_job_repo.create(job)
+    }
+
+    /// Update export job
+    pub fn update_export_job(&self, job: &ExportJob) -> AppResult<()> {
+        self.export_job_repo.update(job)
+    }
+
+    /// Get export job
+    pub fn get_export_job(&self, id: i64) -> AppResult<Option<ExportJob>> {
+        self.export_job_repo.get(id)
+    }
+
+    /// List export jobs
+    pub fn list_export_jobs(
+        &self,
+        status: Option<crate::library::types::ExportStatus>,
+    ) -> AppResult<Vec<ExportJob>> {
+        self.export_job_repo.list(status)
+    }
+}
+
+/// Tauri state management
+pub fn init_library(app: &tauri::App) -> AppResult<()> {
+    let app_handle = app.handle();
+    let config_dir = app_handle
+        .path()
+        .app_config_dir()
+        .map_err(|e| LibraryError::ConfigError(e.to_string()))?;
+
+    std::fs::create_dir_all(&config_dir).map_err(|e| LibraryError::ConfigError(e.to_string()))?;
+
+    let db_path = config_dir.join("library.db");
+    let library = Library::new(db_path)?;
+
+    app.manage(library);
+    Ok(())
+}
