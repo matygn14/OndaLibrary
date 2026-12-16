@@ -48,8 +48,11 @@ export default function Player() {
   return (
     <section className="player">
       <div className="player-info">
-        <div className="player-title">—</div>
-        <div className="player-artist">Sin pista cargada</div>
+        <div className="player-artwork" aria-hidden="true"></div>
+        <div className="player-meta">
+          <div className="player-title">—</div>
+          <div className="player-artist">Sin pista cargada</div>
+        </div>
       </div>
 
       <div className="player-waveform">
