@@ -139,7 +139,7 @@ pub struct AnalysisHandle {
     pub job_id: u64,
     pub cancelled: Arc<AtomicBool>,
     pub progress: Arc<AtomicU64>, // Store as u64 * 10000 for precision
-    pub stage: Arc<AtomicU64>, // Store AnalysisStage as u64
+    pub stage: Arc<AtomicU64>,    // Store AnalysisStage as u64
 }
 
 impl AnalysisHandle {

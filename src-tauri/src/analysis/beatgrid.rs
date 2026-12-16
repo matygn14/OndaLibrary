@@ -94,8 +94,10 @@ pub fn generate_beatgrid(
 
         // Limit to max beats
         let limited_beats: Vec<f64> = beats.into_iter().take(config.max_beats).collect();
-        let limited_downbeats: Vec<f64> = downbeats.into_iter().take(config.max_beats / 4).collect();
-        let limited_details: Vec<BeatGridBeat> = beat_details.into_iter().take(config.max_beats).collect();
+        let limited_downbeats: Vec<f64> =
+            downbeats.into_iter().take(config.max_beats / 4).collect();
+        let limited_details: Vec<BeatGridBeat> =
+            beat_details.into_iter().take(config.max_beats).collect();
 
         handle.set_progress(1.0);
 
@@ -176,7 +178,8 @@ fn generate_constant_beatgrid(
     // Limit to max beats
     let limited_beats: Vec<f64> = quantized_beats.into_iter().take(config.max_beats).collect();
     let limited_downbeats: Vec<f64> = downbeats.into_iter().take(config.max_beats / 4).collect();
-    let limited_details: Vec<BeatGridBeat> = beat_details.into_iter().take(config.max_beats).collect();
+    let limited_details: Vec<BeatGridBeat> =
+        beat_details.into_iter().take(config.max_beats).collect();
 
     handle.set_progress(1.0);
 
@@ -211,8 +214,14 @@ fn generate_variable_beatgrid(
 
     while current_time < max_time && beat_index < config.max_beats {
         // Find closest onset to expected beat position
-        let closest_onset = onsets.iter()
-            .min_by(|a, b| (*a - current_time).abs().partial_cmp(&(*b - current_time).abs()).unwrap())
+        let closest_onset = onsets
+            .iter()
+            .min_by(|a, b| {
+                (*a - current_time)
+                    .abs()
+                    .partial_cmp(&(*b - current_time).abs())
+                    .unwrap()
+            })
             .copied()
             .unwrap_or(current_time);
 
@@ -253,7 +262,8 @@ fn generate_variable_beatgrid(
 fn estimate_local_tempo(onsets: &[f64], around_time: f64, _beat_hint: usize) -> f32 {
     // Find onsets near this position
     let window = 4.0; // 4 seconds window
-    let nearby: Vec<f64> = onsets.iter()
+    let nearby: Vec<f64> = onsets
+        .iter()
         .filter(|&&o| (o - around_time).abs() < window)
         .copied()
         .collect();
@@ -266,7 +276,8 @@ fn estimate_local_tempo(onsets: &[f64], around_time: f64, _beat_hint: usize) -> 
     let mut intervals = Vec::new();
     for i in 1..nearby.len() {
         let interval = nearby[i] - nearby[i - 1];
-        if interval > 0.2 && interval < 2.0 { // 30-300 BPM
+        if interval > 0.2 && interval < 2.0 {
+            // 30-300 BPM
             intervals.push(interval);
         }
     }
@@ -386,10 +397,14 @@ pub fn quantize_beatgrid_to_grid(grid: &BeatGrid, beat_interval: f64) -> BeatGri
         bpm: grid.bpm,
         time_signature: grid.time_signature,
         first_beat_offset: (grid.first_beat_offset / beat_interval).round() * beat_interval,
-        beat_details: grid.beat_details.iter().map(|b| BeatGridBeat {
-            beat_number: b.beat_number,
-            tempo: b.tempo,
-            time: (b.time / beat_interval).round() * beat_interval,
-        }).collect(),
+        beat_details: grid
+            .beat_details
+            .iter()
+            .map(|b| BeatGridBeat {
+                beat_number: b.beat_number,
+                tempo: b.tempo,
+                time: (b.time / beat_interval).round() * beat_interval,
+            })
+            .collect(),
     }
 }

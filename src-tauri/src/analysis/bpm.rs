@@ -107,8 +107,13 @@ pub fn detect_bpm_detailed(
     handle.set_stage(AnalysisStage::EstimatingTempo);
 
     // Estimate tempo from onsets
-    let (bpm, confidence, beat_tempos) =
-        estimate_tempo(&onsets, config.sample_rate, config.min_bpm, config.max_bpm, config.variable_tempo)?;
+    let (bpm, confidence, beat_tempos) = estimate_tempo(
+        &onsets,
+        config.sample_rate,
+        config.min_bpm,
+        config.max_bpm,
+        config.variable_tempo,
+    )?;
 
     handle.set_progress(0.7);
 
@@ -347,7 +352,8 @@ fn compute_beat_tempos(onsets: &[f64], global_bpm: f32, min_bpm: f32, max_bpm: f
     while current_time < max_time {
         // Find onsets near this beat position
         let window = beat_interval * 2.0; // 2 beats window
-        let nearby: Vec<f64> = onsets.iter()
+        let nearby: Vec<f64> = onsets
+            .iter()
             .filter(|&&o| (o - current_time).abs() < window)
             .copied()
             .collect();

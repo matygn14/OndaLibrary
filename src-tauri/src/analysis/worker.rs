@@ -1,7 +1,7 @@
 //! Analysis worker: Rayon thread pool, job queue, progress reporting
 
-use crate::analysis::beatgrid::{generate_beatgrid, BeatGridConfig};
-use crate::analysis::bpm::{detect_bpm_detailed, BpmResult};
+use crate::analysis::beatgrid::{BeatGridConfig, generate_beatgrid};
+use crate::analysis::bpm::{BpmResult, detect_bpm_detailed};
 use crate::analysis::key::detect_key;
 use crate::analysis::loudness::measure_loudness;
 use crate::analysis::types::{

@@ -265,12 +265,7 @@ fn krumhansl_schmuckler(chroma: &[f64; 12]) -> KeyResult {
     let total: f64 = chroma.iter().sum();
     let mut normalized = [0.0f64; 12];
     if total > 0.0 {
-        normalized.copy_from_slice(
-            &chroma
-                .iter()
-                .map(|&x| x / total)
-                .collect::<Vec<f64>>()[..12],
-        );
+        normalized.copy_from_slice(&chroma.iter().map(|&x| x / total).collect::<Vec<f64>>()[..12]);
     }
 
     // Test all 24 keys (12 major + 12 minor)

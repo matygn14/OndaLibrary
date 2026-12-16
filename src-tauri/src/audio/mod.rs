@@ -2,8 +2,8 @@ pub mod decoder;
 pub mod preview;
 pub mod types;
 
-#[cfg(feature = "asio")]
-pub mod asio;
+// #[cfg(feature = "asio")]
+// pub mod asio;
 
 use crate::utils::error::AppError;
 
