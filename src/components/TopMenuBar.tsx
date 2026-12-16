@@ -19,53 +19,85 @@ interface TopMenuBarProps {
 
 interface MenuItem {
   label: string;
-  action: MenuAction;
+  action?: MenuAction;
   shortcut?: string;
   divider?: boolean;
+  submenu?: MenuItem[];
 }
 
+type OpenMenuPath = string[]; // e.g. ["archivo", "importar"]
+
 const archivoMenuItems: MenuItem[] = [
-  { label: "Importar pista", action: "import-track", shortcut: "Ctrl+I" },
-  { label: "Importar carpeta", action: "import-folder", shortcut: "Ctrl+Shift+I" },
-  { label: "Importar lista de reproducción", action: "import-playlist" },
-  { label: "", action: "import-track", divider: true }, // divider
+  {
+    label: "Importar",
+    submenu: [
+      { label: "Importar pista", action: "import-track", shortcut: "Ctrl+I" },
+      { label: "Importar carpeta", action: "import-folder", shortcut: "Ctrl+Shift+I" },
+      { label: "Importar lista de reproducción", action: "import-playlist" },
+    ],
+  },
+  { label: "", divider: true },
   { label: "Mostrar todos los archivos ausentes", action: "show-missing" },
   { label: "Mostrar todos los archivos duplicados", action: "show-duplicates" },
-  { label: "", action: "import-track", divider: true },
-  { label: "Guardar copia de seguridad", action: "backup-save" },
-  { label: "Restaurar biblioteca", action: "backup-restore" },
-  { label: "Gestión de copia de seguridad de la biblioteca", action: "backup-manage" },
-  { label: "", action: "import-track", divider: true },
+  { label: "", divider: true },
+  {
+    label: "Biblioteca",
+    submenu: [
+      { label: "Guardar copia de seguridad", action: "backup-save" },
+      { label: "Restaurar biblioteca", action: "backup-restore" },
+      { label: "Gestión de copia de seguridad de la biblioteca", action: "backup-manage" },
+    ],
+  },
+  { label: "", divider: true },
   { label: "Exportar colección en formato XML", action: "export-xml" },
-  { label: "", action: "import-track", divider: true },
+  { label: "", divider: true },
   { label: "Preferencias", action: "preferences", shortcut: "Ctrl+," },
-  { label: "", action: "import-track", divider: true },
+  { label: "", divider: true },
   { label: "Abandonar", action: "quit", shortcut: "Alt+F4" },
 ];
 
+function getValidItems(items: MenuItem[]): { item: MenuItem; index: number }[] {
+  return items
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => !item.divider);
+}
+
 export default function TopMenuBar({ onAction }: TopMenuBarProps) {
-  const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const [openMenuPath, setOpenMenuPath] = useState<OpenMenuPath>([]);
   const [focusedIndex, setFocusedIndex] = useState(-1);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  // Get valid (non-divider) items and their original indices
-  const getValidItems = () => {
-    return archivoMenuItems
-      .map((item, index) => ({ item, index }))
-      .filter(({ item }) => !item.divider);
+  const isMenuOpen = (path: OpenMenuPath) => {
+    if (path.length > openMenuPath.length) return false;
+    return path.every((segment, i) => openMenuPath[i] === segment);
   };
 
   const handleAction = (action: MenuAction) => {
     onAction?.(action);
-    setOpenMenu(null);
+    setOpenMenuPath([]);
     setFocusedIndex(-1);
   };
 
-  const handleKeyDown = (e: KeyboardEvent<HTMLElement>, itemIndex: number) => {
-    const validItems = getValidItems();
+  const openSubmenu = (parentPath: OpenMenuPath, index: number) => {
+    const newPath = [...parentPath, index.toString()];
+    setOpenMenuPath(newPath);
+    setFocusedIndex(-1);
+  };
+
+  const closeSubmenu = (level: number) => {
+    setOpenMenuPath(openMenuPath.slice(0, level));
+    setFocusedIndex(-1);
+  };
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLElement>, items: MenuItem[], itemIndex: number, currentPath: OpenMenuPath) => {
+    const validItems = getValidItems(items);
     const validItem = validItems.find(v => v.index === itemIndex);
     if (!validItem) return;
     const validIndex = validItems.findIndex(v => v.index === itemIndex);
+    const isRoot = currentPath.length === 1;
+
+    // validItems is used to compute validIndex and validItem
+    void validItems;
 
     switch (e.key) {
       case "ArrowDown":
@@ -80,23 +112,45 @@ export default function TopMenuBar({ onAction }: TopMenuBarProps) {
           setFocusedIndex(validItems[validIndex - 1].index);
         }
         break;
+      case "ArrowRight":
+        e.preventDefault();
+        if (validItem.item.submenu) {
+          openSubmenu(currentPath, itemIndex);
+        } else if (isRoot) {
+          // Move to next top-level menu (future: Editar, Ver, etc.)
+        }
+        break;
+      case "ArrowLeft":
+        e.preventDefault();
+        if (!isRoot) {
+          closeSubmenu(currentPath.length - 1);
+        }
+        break;
       case "Enter":
       case " ":
         e.preventDefault();
-        handleAction(validItem.item.action);
+        if (validItem.item.action) {
+          handleAction(validItem.item.action);
+        } else if (validItem.item.submenu) {
+          openSubmenu(currentPath, itemIndex);
+        }
         break;
       case "Escape":
-        setOpenMenu(null);
-        setFocusedIndex(-1);
+        if (isRoot) {
+          setOpenMenuPath([]);
+          setFocusedIndex(-1);
+        } else {
+          closeSubmenu(currentPath.length - 1);
+        }
         break;
     }
   };
 
   // Close menu when clicking outside
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
+    const handleClickOutside = (e: globalThis.MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setOpenMenu(null);
+        setOpenMenuPath([]);
         setFocusedIndex(-1);
       }
     };
@@ -104,48 +158,77 @@ export default function TopMenuBar({ onAction }: TopMenuBarProps) {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
+  const renderMenu = (items: MenuItem[], path: OpenMenuPath, isRoot: boolean) => {
+    const isOpen = isMenuOpen(path);
+
+    if (!isOpen && !isRoot) return null;
+
+    const level = path.length;
+    const isSubmenu = level > 1;
+
+    return (
+      <ul
+        className={`top-menu-dropdown ${isSubmenu ? "top-menu-submenu" : ""}`}
+        role="menu"
+        style={isSubmenu ? { left: "100%", top: 0, marginLeft: "4px" } : undefined}
+      >
+        {items.map((item, index) => {
+          if (item.divider) {
+            return <li key={`divider-${path.join("-")}-${index}`} className="top-menu-divider" role="separator" />;
+          }
+          const isFocused = focusedIndex === index && isMenuOpen(path);
+          const hasSubmenu = !!item.submenu;
+
+          return (
+            <li
+              key={item.action ?? item.label}
+              role={hasSubmenu ? "menuitem" : "menuitem"}
+              tabIndex={isFocused ? 0 : -1}
+              className={`top-menu-dropdown-item ${isFocused ? "focused" : ""} ${hasSubmenu ? "has-submenu" : ""}`}
+              onClick={() => {
+                if (item.action) handleAction(item.action);
+                else if (item.submenu) openSubmenu(path, index);
+              }}
+              onMouseEnter={() => {
+                setFocusedIndex(index);
+                if (item.submenu) openSubmenu(path, index);
+              }}
+              onMouseLeave={() => {
+                if (!item.submenu) setFocusedIndex(-1);
+              }}
+              onKeyDown={(e) => handleKeyDown(e, items, index, path)}
+              aria-haspopup={hasSubmenu}
+              aria-expanded={hasSubmenu && isMenuOpen([...path, index.toString()])}
+            >
+              <span className="top-menu-item-label">{item.label}</span>
+              {item.shortcut && <span className="top-menu-item-shortcut">{item.shortcut}</span>}
+              {hasSubmenu && <span className="top-menu-submenu-arrow">▶</span>}
+            </li>
+          );
+        })}
+      </ul>
+    );
+  };
+
   return (
     <nav className="top-menu" ref={menuRef}>
       <div className="top-menu-item-wrapper">
         <button
-          className={`top-menu-item ${openMenu === "archivo" ? "open" : ""}`}
-          onClick={() => setOpenMenu(openMenu === "archivo" ? null : "archivo")}
+          className={`top-menu-item ${isMenuOpen(["archivo"]) ? "open" : ""}`}
+          onClick={() => setOpenMenuPath(isMenuOpen(["archivo"]) ? [] : ["archivo"])}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
-              setOpenMenu(openMenu === "archivo" ? null : "archivo");
-              setFocusedIndex(getValidItems()[0]?.index ?? -1);
+              setOpenMenuPath(isMenuOpen(["archivo"]) ? [] : ["archivo"]);
+              setFocusedIndex(getValidItems(archivoMenuItems)[0]?.index ?? -1);
             }
           }}
           aria-haspopup="true"
-          aria-expanded={openMenu === "archivo"}
+          aria-expanded={isMenuOpen(["archivo"])}
         >
           Archivo
         </button>
-        {openMenu === "archivo" && (
-          <ul className="top-menu-dropdown" role="menu">
-            {archivoMenuItems.map((item, index) => {
-              if (item.divider) {
-                return <li key={`divider-${index}`} className="top-menu-divider" role="separator" />;
-              }
-              const isFocused = focusedIndex === index;
-              return (
-                <li
-                  key={item.action}
-                  role="menuitem"
-                  tabIndex={isFocused ? 0 : -1}
-                  className={`top-menu-dropdown-item ${isFocused ? "focused" : ""}`}
-                  onClick={() => handleAction(item.action)}
-                  onMouseEnter={() => setFocusedIndex(index)}
-                  onKeyDown={(e) => handleKeyDown(e, index)}
-                >
-                  <span className="top-menu-item-label">{item.label}</span>
-                  {item.shortcut && <span className="top-menu-item-shortcut">{item.shortcut}</span>}
-                </li>
-              );
-            })}
-          </ul>
-        )}
+        {renderMenu(archivoMenuItems, ["archivo"], true)}
       </div>
       {/* Placeholder for other menu items */}
       <button className="top-menu-item" disabled>Editar</button>

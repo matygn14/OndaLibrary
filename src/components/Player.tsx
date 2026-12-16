@@ -1,5 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { invoke } from '@tauri-apps/api/core';
+import { getTrackWithAnalysis } from '../api/library';
+import type { TrackWithAnalysis } from '../types/track';
 
 const fmt = (ms: number) => {
   const s = Math.floor(ms / 1000);
@@ -23,29 +25,6 @@ interface BeatGrid {
   beat_details: BeatGridBeat[];
 }
 
-interface AnalysisData {
-  track_id: number;
-  bpm: number;
-  bpm_confidence: number;
-  key: string;
-  key_confidence: number;
-  beatgrid_json: string;
-  loudness_lufs: number;
-  loudness_true_peak: number;
-  analyzed_at: string;
-}
-
-interface TrackWithAnalysis {
-  track: {
-    id: number;
-    title: string | null;
-    artist: string | null;
-    album: string | null;
-    duration_ms: number;
-  };
-  analysis: AnalysisData | null;
-}
-
 interface PlayerProps {
   /** Track ID to load. If not provided, shows empty state. */
   trackId?: number;
@@ -63,24 +42,11 @@ export default function Player({ trackId }: PlayerProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const waveformRef = useRef<HTMLDivElement>(null);
 
-  const handlePlayPause = () => setPlaying(!playing);
-
-  /** CUE: paused → marca el punto actual; playing → vuelve al punto marcado. */
-  const handleCue = () => {
-    if (playing) {
-      if (cuePositionMs != null) {
-        setPositionMs(cuePositionMs);
-      }
-    } else {
-      setCuePositionMs(positionMs);
-    }
-  };
-
   // Load track data when trackId changes
   const loadTrack = useCallback(async (id: number) => {
     setLoading(true);
     try {
-      const data = await invoke<TrackWithAnalysis | null>('get_track_with_analysis', { id });
+      const data = await getTrackWithAnalysis(id);
       if (data) {
         setTrack(data);
         if (data.analysis) {
@@ -112,6 +78,64 @@ export default function Player({ trackId }: PlayerProps) {
       setBeatGrid(null);
     }
   }, [trackId, loadTrack]);
+
+  // Play/pause with Tauri audio preview
+  const handlePlayPause = async () => {
+    if (!track) return;
+
+    if (playing) {
+      // Pause
+      await invoke('preview_pause');
+      setPlaying(false);
+    } else {
+      // Play
+      if (track.track.path) {
+        await invoke('preview_play', {
+          track_id: track.track.id,
+          path: track.track.path,
+          start_ms: positionMs > 0 ? positionMs : undefined,
+        });
+        setPlaying(true);
+      }
+    }
+  };
+
+  /** CUE: paused → marca el punto actual; playing → vuelve al punto marcado. */
+  const handleCue = () => {
+    if (playing) {
+      if (cuePositionMs != null) {
+        // Seek to cue position
+        invoke('preview_seek', { position_ms: cuePositionMs });
+        setPositionMs(cuePositionMs);
+      }
+    } else {
+      setCuePositionMs(positionMs);
+    }
+  };
+
+  // Sync position from audio engine periodically
+  useEffect(() => {
+    if (!playing || !track) return;
+
+    const interval = setInterval(async () => {
+      try {
+        const pos = await invoke<number | null>('preview_position');
+        if (pos !== null) {
+          setPositionMs(pos);
+          // Check if track ended
+          if (track.track.duration_ms > 0 && pos >= track.track.duration_ms) {
+            setPlaying(false);
+            setPositionMs(0);
+            invoke('preview_stop');
+          }
+        }
+      } catch {
+        // Ignore errors
+      }
+    }, 100);
+
+    return () => clearInterval(interval);
+  }, [playing, track]);
 
   // Close menu when clicking outside
   useEffect(() => {

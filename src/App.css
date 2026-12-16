@@ -132,6 +132,29 @@ body {
   margin: 6px 0;
 }
 
+/* ---- Submenu styles ---- */
+.top-menu-submenu {
+  position: absolute;
+  z-index: 101;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+.top-menu-dropdown-item.has-submenu {
+  padding-right: 28px;
+}
+
+.top-menu-submenu-arrow {
+  font-size: 10px;
+  color: var(--text-dim);
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
+.top-menu-dropdown-item.focused .top-menu-submenu-arrow,
+.top-menu-dropdown-item:hover .top-menu-submenu-arrow {
+  color: var(--accent);
+}
+
 /* ---- Main area: player + library ---- */
 .main {
   flex: 1 1 auto;
