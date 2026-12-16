@@ -1,5 +1,5 @@
 import { useState } from "react";
-import TopMenuBar from "./components/TopMenuBar";
+import TopMenuBar, { MenuAction } from "./components/TopMenuBar";
 import Player from "./components/Player";
 import Library from "./components/Library";
 import "./App.css";
@@ -7,13 +7,13 @@ import "./App.css";
 function App() {
   const [menuMsg, setMenuMsg] = useState<string | null>(null);
 
+  const handleAction = (action: MenuAction) => {
+    setMenuMsg(`Menú: ${action} (pendiente de implementar)`);
+  };
+
   return (
     <div className="app">
-      <TopMenuBar
-        onItem={(i) =>
-          setMenuMsg(`Menú: opción ${i + 1} (pendiente de definir)`)
-        }
-      />
+      <TopMenuBar onAction={handleAction} />
       <div className="main">
         <Player />
         <Library />
