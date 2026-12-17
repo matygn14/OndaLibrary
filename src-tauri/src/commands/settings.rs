@@ -26,6 +26,12 @@ const VALID_EXPORT_TARGETS: [&str; 5] = ["usb", "rekordbox", "serato", "traktor"
 /// Allowed conversion formats
 const VALID_CONVERT_FORMATS: [&str; 4] = ["mp3", "aac", "flac", "wav"];
 
+/// Waveform zoom range (pixels per beat): 1..=16
+const MAX_WAVEFORM_ZOOM: u8 = 16;
+
+/// Allowed custom hotkey combos (stored uppercase; empty = no binding)
+const VALID_HOTKEYS: [&str; 5] = ["", "Alt+G", "Ctrl+G", "Shift+G", "Ctrl+Shift+G"];
+
 /// Helper: read-modify-save a field on the managed config.
 fn update_config<F>(config: &State<'_, AppConfig>, mutator: F) -> AppResult<()>
 where
@@ -205,5 +211,38 @@ pub fn remove_watch_folder(folder: String, config: State<'_, AppConfig>) -> AppR
     let path = std::path::PathBuf::from(folder.trim());
     update_config(&config, |cfg| {
         cfg.library.watch_folders.retain(|p| p != &path);
+    })
+}
+
+/// Show or hide beat-grid markers on the player waveform
+#[tauri::command]
+pub fn set_show_beat_markers(enabled: bool, config: State<'_, AppConfig>) -> AppResult<()> {
+    update_config(&config, |cfg| {
+        cfg.ui.show_beat_markers = enabled;
+    })
+}
+
+/// Set the waveform zoom level (pixels per beat, clamped to 1..=MAX_WAVEFORM_ZOOM)
+#[tauri::command]
+pub fn set_waveform_zoom(zoom: u8, config: State<'_, AppConfig>) -> AppResult<()> {
+    let zoom = zoom.clamp(1, MAX_WAVEFORM_ZOOM);
+    update_config(&config, |cfg| {
+        cfg.ui.waveform_zoom = zoom;
+    })
+}
+
+/// Set the next-downbeat hotkey. Only a fixed set of combos is allowed
+/// ("" means no custom binding).
+#[tauri::command]
+pub fn set_next_downbeat_hotkey(hotkey: String, config: State<'_, AppConfig>) -> AppResult<()> {
+    let normalized = hotkey.trim().to_ascii_uppercase();
+    let key = normalized.as_str();
+    if !VALID_HOTKEYS.contains(&key) {
+        return Err(AppError::Config(format!(
+            "Invalid hotkey: {hotkey} (expected: '', 'Alt+G', 'Ctrl+G', 'Shift+G', 'Ctrl+Shift+G')"
+        )));
+    }
+    update_config(&config, |cfg| {
+        cfg.hotkeys.next_downbeat = key.to_string();
     })
 }

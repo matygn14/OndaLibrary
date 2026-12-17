@@ -86,6 +86,23 @@ export async function removeWatchFolder(
   return invoke('remove_watch_folder', { folder });
 }
 
+export async function setShowBeatMarkers(
+  enabled: boolean
+): Promise<void> {
+  return invoke('set_show_beat_markers', { enabled });
+}
+
+export async function setWaveformZoom(zoom: number): Promise<void> {
+  return invoke('set_waveform_zoom', { zoom });
+}
+
+export async function setNextDownbeatHotkey(
+  hotkey: string
+): Promise<void> {
+  // "" clears the custom binding.
+  return invoke('set_next_downbeat_hotkey', { hotkey });
+}
+
 // ===== Audio Device Commands =====
 
 export async function getAudioDevices(): Promise<AudioDevice[]> {

@@ -24,11 +24,22 @@ export interface ExportSettings {
   convert_format: string | null; // "mp3" | "aac" | "flac" | "wav" | null
 }
 
+export interface UiSettings {
+  show_beat_markers: boolean;
+  waveform_zoom: number; // 1..16 px per beat
+}
+
+export interface HotkeySettings {
+  next_downbeat: string; // "" | "Alt+G" | "Ctrl+G" | "Shift+G" | "Ctrl+Shift+G"
+}
+
 export interface AppConfig {
   audio: AudioSettings;
   library: LibrarySettings;
   analysis: AnalysisSettings;
   export: ExportSettings;
+  ui: UiSettings;
+  hotkeys: HotkeySettings;
 }
 
 export interface AudioDevice {

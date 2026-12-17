@@ -35,6 +35,15 @@ const CONVERT_FORMATS = [
   { value: "flac", label: "FLAC" },
   { value: "wav", label: "WAV" },
 ];
+const HOTKEYS = [
+  { value: "", label: "Sin atajo personalizado" },
+  { value: "Alt+G", label: "Alt+G" },
+  { value: "Ctrl+G", label: "Ctrl+G" },
+  { value: "Shift+G", label: "Shift+G" },
+  { value: "Ctrl+Shift+G", label: "Ctrl+Shift+G" },
+];
+const WAVEFORM_ZOOM_MIN = 1;
+const WAVEFORM_ZOOM_MAX = 16;
 
 // ===== Main categories + sub-tabs (inverted Rekordbox layout:
 // main categories across the top, sub-tabs directly beneath) =====
@@ -51,6 +60,14 @@ interface MainCat {
 
 const MAIN_CATS: MainCat[] = [
   {
+    id: "visualizacion",
+    label: "Visualización",
+    subs: [
+      { id: "pantalla", label: "Pantalla" },
+      { id: "onda", label: "Onda" },
+    ],
+  },
+  {
     id: "audio",
     label: "Audio",
     subs: [
@@ -61,20 +78,25 @@ const MAIN_CATS: MainCat[] = [
   {
     id: "analisis",
     label: "Análisis",
-    subs: [{ id: "desempeno", label: "Desempeño" }],
-  },
-  {
-    id: "biblioteca",
-    label: "Biblioteca",
     subs: [
+      { id: "desempeno", label: "Desempeño" },
       { id: "importacion", label: "Importación" },
-      { id: "carpetas", label: "Carpetas" },
     ],
   },
   {
-    id: "exportacion",
-    label: "Exportación",
-    subs: [{ id: "general", label: "General" }],
+    id: "dj",
+    label: "DJ System",
+    subs: [{ id: "exportacion", label: "Exportación" }],
+  },
+  {
+    id: "teclado",
+    label: "Teclado",
+    subs: [{ id: "atajos", label: "Atajos" }],
+  },
+  {
+    id: "avanzado",
+    label: "Avanzado",
+    subs: [{ id: "carpetas", label: "Carpetas" }],
   },
 ];
 
@@ -163,6 +185,61 @@ export default function PreferencesDialog({
 
   const panel = (cfg: AppConfig): ReactNode => {
     switch (sub) {
+      case "pantalla":
+        return (
+          <div className="prefs-section">
+            <Toggle
+              checked={cfg.ui.show_beat_markers}
+              label="Mostrar marcas de beatgrid en la onda"
+              hint="Marca los tiempos y bajadas en la forma de onda del reproductor."
+              onChange={(v) =>
+                update(
+                  () => s.setShowBeatMarkers(v),
+                  (c) => ({ ...c, ui: { ...c.ui, show_beat_markers: v } })
+                )
+              }
+            />
+          </div>
+        );
+      case "onda":
+        return (
+          <div className="prefs-section">
+            <Slider
+              label="Zoom de la onda"
+              value={cfg.ui.waveform_zoom}
+              min={WAVEFORM_ZOOM_MIN}
+              max={WAVEFORM_ZOOM_MAX}
+              step={1}
+              display={`${cfg.ui.waveform_zoom} px/beat`}
+              onCommit={(v) =>
+                update(
+                  () => s.setWaveformZoom(v),
+                  (c) => ({ ...c, ui: { ...c.ui, waveform_zoom: v } })
+                )
+              }
+            />
+          </div>
+        );
+      case "atajos":
+        return (
+          <div className="prefs-section">
+            <Field
+              label="Ir al próximo tiempo (downbeat)"
+              hint="Atajo para saltar al downbeat siguiente durante la vista previa."
+            >
+              <Select
+                value={cfg.hotkeys.next_downbeat}
+                onChange={(h) =>
+                  update(
+                    () => s.setNextDownbeatHotkey(h),
+                    (c) => ({ ...c, hotkeys: { ...c.hotkeys, next_downbeat: h } })
+                  )
+                }
+                options={HOTKEYS}
+              />
+            </Field>
+          </div>
+        );
       case "salida":
         return (
           <div className="prefs-section">
@@ -420,7 +497,7 @@ export default function PreferencesDialog({
             </Field>
           </div>
         );
-      case "general":
+      case "exportacion":
         return (
           <div className="prefs-section">
             <Field

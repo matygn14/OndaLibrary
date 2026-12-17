@@ -104,6 +104,9 @@ pub fn run() {
             commands::settings::set_export_convert_format,
             commands::settings::add_watch_folder,
             commands::settings::remove_watch_folder,
+            commands::settings::set_show_beat_markers,
+            commands::settings::set_waveform_zoom,
+            commands::settings::set_next_downbeat_hotkey,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

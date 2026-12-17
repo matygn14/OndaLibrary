@@ -11,6 +11,10 @@ pub struct AppConfig {
     pub library: LibraryConfig,
     pub analysis: AnalysisConfig,
     pub export: ExportConfig,
+    #[serde(default)]
+    pub ui: UiConfig,
+    #[serde(default)]
+    pub hotkeys: HotkeyConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -41,6 +45,23 @@ pub struct ExportConfig {
     pub convert_format: Option<String>, // "mp3", "aac", etc.
 }
 
+/// Display options for the library UI
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct UiConfig {
+    /// Show beat-grid markers on the player waveform
+    pub show_beat_markers: bool,
+    /// Default zoom level of the waveform (pixels per beat)
+    pub waveform_zoom: u8,
+}
+
+/// Custom keyboard shortcuts. Empty string = browser default binding
+/// (or no binding, depending on the action).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct HotkeyConfig {
+    /// Keyboard shortcut that jumps to the next downbeat (e.g. "Ctrl+G")
+    pub next_downbeat: String,
+}
+
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
@@ -63,6 +84,13 @@ impl Default for AppConfig {
                 default_target: "usb".into(),
                 copy_files: true,
                 convert_format: None,
+            },
+            ui: UiConfig {
+                show_beat_markers: true,
+                waveform_zoom: 4,
+            },
+            hotkeys: HotkeyConfig {
+                next_downbeat: String::new(),
             },
         }
     }
