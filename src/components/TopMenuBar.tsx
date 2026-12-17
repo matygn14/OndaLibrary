@@ -163,46 +163,53 @@ export default function TopMenuBar({ onAction }: TopMenuBarProps) {
 
     if (!isOpen && !isRoot) return null;
 
-    const level = path.length;
-    const isSubmenu = level > 1;
-
     return (
       <ul
-        className={`top-menu-dropdown ${isSubmenu ? "top-menu-submenu" : ""}`}
+        className={`top-menu-dropdown ${isRoot ? "" : "top-menu-submenu"}`}
         role="menu"
-        style={isSubmenu ? { left: "100%", top: 0, marginLeft: "4px" } : undefined}
       >
         {items.map((item, index) => {
           if (item.divider) {
             return <li key={`divider-${path.join("-")}-${index}`} className="top-menu-divider" role="separator" />;
           }
+          const itemPath = [...path, index.toString()];
           const isFocused = focusedIndex === index && isMenuOpen(path);
           const hasSubmenu = !!item.submenu;
+          const submenuOpen = hasSubmenu && isMenuOpen(itemPath);
 
           return (
             <li
               key={item.action ?? item.label}
-              role={hasSubmenu ? "menuitem" : "menuitem"}
-              tabIndex={isFocused ? 0 : -1}
-              className={`top-menu-dropdown-item ${isFocused ? "focused" : ""} ${hasSubmenu ? "has-submenu" : ""}`}
-              onClick={() => {
-                if (item.action) handleAction(item.action);
-                else if (item.submenu) openSubmenu(path, index);
-              }}
-              onMouseEnter={() => {
-                setFocusedIndex(index);
-                if (item.submenu) openSubmenu(path, index);
-              }}
+              className="top-menu-row"
+              style={hasSubmenu ? { position: "relative" } : undefined}
               onMouseLeave={() => {
-                if (!item.submenu) setFocusedIndex(-1);
+                if (hasSubmenu) closeSubmenu(path.length);
               }}
-              onKeyDown={(e) => handleKeyDown(e, items, index, path)}
-              aria-haspopup={hasSubmenu}
-              aria-expanded={hasSubmenu && isMenuOpen([...path, index.toString()])}
             >
-              <span className="top-menu-item-label">{item.label}</span>
-              {item.shortcut && <span className="top-menu-item-shortcut">{item.shortcut}</span>}
-              {hasSubmenu && <span className="top-menu-submenu-arrow">▶</span>}
+              <div
+                role="menuitem"
+                tabIndex={isFocused ? 0 : -1}
+                className={`top-menu-dropdown-item ${isFocused ? "focused" : ""} ${hasSubmenu ? "has-submenu" : ""}`}
+                onClick={() => {
+                  if (item.action) handleAction(item.action);
+                  else if (item.submenu) openSubmenu(path, index);
+                }}
+                onMouseEnter={() => {
+                  setFocusedIndex(index);
+                  if (item.submenu) openSubmenu(path, index);
+                }}
+                onMouseLeave={() => {
+                  if (!item.submenu) setFocusedIndex(-1);
+                }}
+                onKeyDown={(e) => handleKeyDown(e, items, index, path)}
+                aria-haspopup={hasSubmenu}
+                aria-expanded={submenuOpen}
+              >
+                <span className="top-menu-item-label">{item.label}</span>
+                {item.shortcut && <span className="top-menu-item-shortcut">{item.shortcut}</span>}
+                {hasSubmenu && <span className="top-menu-submenu-arrow">▶</span>}
+              </div>
+              {item.submenu && renderMenu(item.submenu, itemPath, false)}
             </li>
           );
         })}

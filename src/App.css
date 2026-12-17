@@ -133,8 +133,31 @@ body {
 }
 
 /* ---- Submenu styles ---- */
-.top-menu-submenu {
+.top-menu-row {
+  list-style: none;
+}
+
+.top-menu-row > .top-menu-submenu {
   position: absolute;
+  top: -6px;
+  left: 100%;
+  margin-left: 4px;
+  z-index: 101;
+  min-width: 240px;
+}
+
+/* Hover bridge: invisible strip covering the 4px gap so the submenu
+   doesn't close when the mouse travels from the parent item to it. */
+.top-menu-row > .top-menu-submenu::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+}
+
+.top-menu-submenu {
   z-index: 101;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
 }
