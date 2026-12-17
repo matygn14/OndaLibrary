@@ -90,6 +90,11 @@ const MAIN_CATS: MainCat[] = [
     label: "Teclado",
     subs: [{ id: "atajos", label: "Atajos" }],
   },
+  {
+    id: "avanzado",
+    label: "Avanzado",
+    subs: [{ id: "basedatos", label: "Base de datos" }],
+  },
 ];
 
 interface PreferencesDialogProps {
@@ -372,6 +377,8 @@ export default function PreferencesDialog({
             </Field>
           </div>
         );
+      case "basedatos":
+        return <div className="prefs-section" />;
       case "exportacion":
         return (
           <div className="prefs-section">
