@@ -43,21 +43,6 @@ const archivoMenuItems: MenuItem[] = [
   { label: "Mostrar todos los archivos duplicados", action: "show-duplicates" },
   { label: "", divider: true },
   {
-    label: "Analizar",
-    submenu: [
-      {
-        label: "Analizar biblioteca",
-        action: "analyze-library",
-        shortcut: "Ctrl+A",
-      },
-      {
-        label: "Reanalizar biblioteca",
-        action: "analyze-library-force",
-      },
-    ],
-  },
-  { label: "", divider: true },
-  {
     label: "Biblioteca",
     submenu: [
       { label: "Guardar copia de seguridad", action: "backup-save" },
@@ -71,6 +56,23 @@ const archivoMenuItems: MenuItem[] = [
   { label: "Preferencias", action: "preferences", shortcut: "Ctrl+," },
   { label: "", divider: true },
   { label: "Abandonar", action: "quit", shortcut: "Alt+F4" },
+];
+
+const herramientasMenuItems: MenuItem[] = [
+  {
+    label: "Analizar",
+    submenu: [
+      {
+        label: "Analizar biblioteca",
+        action: "analyze-library",
+        shortcut: "Ctrl+A",
+      },
+      {
+        label: "Reanalizar biblioteca",
+        action: "analyze-library-force",
+      },
+    ],
+  },
 ];
 
 function getValidItems(items: MenuItem[]): { item: MenuItem; index: number }[] {
@@ -257,7 +259,26 @@ export default function TopMenuBar({ onAction }: TopMenuBarProps) {
       {/* Placeholder for other menu items */}
       <button className="top-menu-item" disabled>Editar</button>
       <button className="top-menu-item" disabled>Ver</button>
-      <button className="top-menu-item" disabled>Herramientas</button>
+      <div className="top-menu-item-wrapper">
+        <button
+          className={`top-menu-item ${isMenuOpen(["herramientas"]) ? "open" : ""}`}
+          onClick={() =>
+            setOpenMenuPath(isMenuOpen(["herramientas"]) ? [] : ["herramientas"])
+          }
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setOpenMenuPath(isMenuOpen(["herramientas"]) ? [] : ["herramientas"]);
+              setFocusedIndex(getValidItems(herramientasMenuItems)[0]?.index ?? -1);
+            }
+          }}
+          aria-haspopup="true"
+          aria-expanded={isMenuOpen(["herramientas"])}
+        >
+          Herramientas
+        </button>
+        {renderMenu(herramientasMenuItems, ["herramientas"], true)}
+      </div>
       <button className="top-menu-item" disabled>Ayuda</button>
     </nav>
   );
