@@ -93,8 +93,17 @@ pub fn run() {
             commands::settings::get_settings,
             commands::settings::set_audio_device,
             commands::settings::set_sample_rate,
+            commands::settings::set_buffer_size,
+            commands::settings::set_master_gain,
+            commands::settings::set_use_asio,
             commands::settings::set_analysis_threads,
+            commands::settings::set_analysis_priority,
             commands::settings::set_auto_analyze,
+            commands::settings::set_export_target,
+            commands::settings::set_export_copy_files,
+            commands::settings::set_export_convert_format,
+            commands::settings::add_watch_folder,
+            commands::settings::remove_watch_folder,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -1,8 +1,40 @@
 //! Settings-related Tauri commands
 
 use crate::utils::config::AppConfig;
-use crate::utils::error::AppResult;
+use crate::utils::error::{AppError, AppResult};
 use tauri::State;
+
+/// Sample rates supported by the preview engine (Hz).
+const SUPPORTED_SAMPLE_RATES: [u32; 4] = [44100, 48000, 88200, 96000];
+
+/// Buffer sizes supported by the preview engine (frames).
+const SUPPORTED_BUFFER_SIZES: [u32; 4] = [256, 512, 1024, 2048];
+
+/// Master gain range (dB-ish linear factor): 0.0..=2.0
+const MIN_MASTER_GAIN: f32 = 0.0;
+const MAX_MASTER_GAIN: f32 = 2.0;
+
+/// Analysis thread range (1..=64)
+const MAX_ANALYSIS_THREADS: usize = 64;
+
+/// Allowed analysis priorities
+const VALID_PRIORITIES: [&str; 3] = ["low", "normal", "high"];
+
+/// Allowed export targets
+const VALID_EXPORT_TARGETS: [&str; 5] = ["usb", "rekordbox", "serato", "traktor", "engine"];
+
+/// Allowed conversion formats
+const VALID_CONVERT_FORMATS: [&str; 4] = ["mp3", "aac", "flac", "wav"];
+
+/// Helper: read-modify-save a field on the managed config.
+fn update_config<F>(config: &State<'_, AppConfig>, mutator: F) -> AppResult<()>
+where
+    F: FnOnce(&mut AppConfig),
+{
+    let mut cfg = config.inner().clone();
+    mutator(&mut cfg);
+    cfg.save()
+}
 
 // ===== Settings Commands =====
 
@@ -12,39 +44,166 @@ pub fn get_settings(config: State<'_, AppConfig>) -> AppResult<AppConfig> {
     Ok(config.inner().clone())
 }
 
-/// Set audio output device
+/// Set audio output device. An empty name clears the override and
+/// restores the system default device.
 #[tauri::command]
 pub fn set_audio_device(device_name: String, config: State<'_, AppConfig>) -> AppResult<()> {
-    let mut cfg = config.inner().clone();
-    cfg.audio.device_name = Some(device_name);
-    cfg.save()?;
-    // In a real app, you'd also notify the audio engine
-    Ok(())
+    let name = device_name.trim().to_string();
+    update_config(&config, |cfg| {
+        cfg.audio.device_name = if name.is_empty() { None } else { Some(name) };
+    })
 }
 
 /// Set audio sample rate
 #[tauri::command]
 pub fn set_sample_rate(sample_rate: u32, config: State<'_, AppConfig>) -> AppResult<()> {
-    let mut cfg = config.inner().clone();
-    cfg.audio.sample_rate = sample_rate;
-    cfg.save()?;
-    Ok(())
+    if !SUPPORTED_SAMPLE_RATES.contains(&sample_rate) {
+        return Err(AppError::Audio(
+            crate::utils::error::AudioError::InvalidSampleRate(sample_rate.to_string()),
+        ));
+    }
+    update_config(&config, |cfg| {
+        cfg.audio.sample_rate = sample_rate;
+    })
+}
+
+/// Set audio buffer size
+#[tauri::command]
+pub fn set_buffer_size(buffer_size: u32, config: State<'_, AppConfig>) -> AppResult<()> {
+    if !SUPPORTED_BUFFER_SIZES.contains(&buffer_size) {
+        return Err(AppError::Audio(
+            crate::utils::error::AudioError::InvalidBufferSize(buffer_size.to_string()),
+        ));
+    }
+    update_config(&config, |cfg| {
+        cfg.audio.buffer_size = buffer_size;
+    })
+}
+
+/// Set preview master gain (linear factor, 0.0..=2.0)
+#[tauri::command]
+pub fn set_master_gain(master_gain: f32, config: State<'_, AppConfig>) -> AppResult<()> {
+    if !master_gain.is_finite() || master_gain < MIN_MASTER_GAIN || master_gain > MAX_MASTER_GAIN {
+        return Err(AppError::Audio(
+            crate::utils::error::AudioError::InvalidGain(master_gain.to_string()),
+        ));
+    }
+    update_config(&config, |cfg| {
+        cfg.audio.master_gain = master_gain;
+    })
+}
+
+/// Enable or disable ASIO (Windows preview backend)
+#[tauri::command]
+pub fn set_use_asio(enabled: bool, config: State<'_, AppConfig>) -> AppResult<()> {
+    update_config(&config, |cfg| {
+        cfg.audio.use_asio = enabled;
+    })
 }
 
 /// Set number of analysis threads
 #[tauri::command]
 pub fn set_analysis_threads(threads: usize, config: State<'_, AppConfig>) -> AppResult<()> {
-    let mut cfg = config.inner().clone();
-    cfg.analysis.thread_count = threads.max(1);
-    cfg.save()?;
-    Ok(())
+    let threads = threads.clamp(1, MAX_ANALYSIS_THREADS);
+    update_config(&config, |cfg| {
+        cfg.analysis.thread_count = threads;
+    })
+}
+
+/// Set analysis thread priority ("low", "normal", "high")
+#[tauri::command]
+pub fn set_analysis_priority(priority: String, config: State<'_, AppConfig>) -> AppResult<()> {
+    let normalized = priority.to_ascii_lowercase();
+    if !VALID_PRIORITIES.contains(&normalized.as_str()) {
+        return Err(AppError::Analysis(
+            crate::utils::error::AnalysisError::InvalidData(format!(
+                "Invalid priority: {priority} (expected: low/normal/high)"
+            )),
+        ));
+    }
+    update_config(&config, |cfg| {
+        cfg.analysis.priority = normalized;
+    })
 }
 
 /// Set auto-analyze on import
 #[tauri::command]
 pub fn set_auto_analyze(enabled: bool, config: State<'_, AppConfig>) -> AppResult<()> {
-    let mut cfg = config.inner().clone();
-    cfg.library.auto_analyze_on_import = enabled;
-    cfg.save()?;
-    Ok(())
+    update_config(&config, |cfg| {
+        cfg.library.auto_analyze_on_import = enabled;
+    })
+}
+
+/// Set default export target ("usb", "rekordbox", "serato", "traktor", "engine")
+#[tauri::command]
+pub fn set_export_target(target: String, config: State<'_, AppConfig>) -> AppResult<()> {
+    let normalized = target.to_ascii_lowercase();
+    if !VALID_EXPORT_TARGETS.contains(&normalized.as_str()) {
+        return Err(AppError::Export(crate::utils::error::ExportError::IoError(
+            format!("Invalid export target: {target}"),
+        )));
+    }
+    update_config(&config, |cfg| {
+        cfg.export.default_target = normalized;
+    })
+}
+
+/// Set whether export copies files or writes references only
+#[tauri::command]
+pub fn set_export_copy_files(copy_files: bool, config: State<'_, AppConfig>) -> AppResult<()> {
+    update_config(&config, |cfg| {
+        cfg.export.copy_files = copy_files;
+    })
+}
+
+/// Set export conversion format ("mp3", "aac", "flac", "wav") or clear it
+#[tauri::command]
+pub fn set_export_convert_format(
+    convert_format: Option<String>,
+    config: State<'_, AppConfig>,
+) -> AppResult<()> {
+    let format = convert_format
+        .as_deref()
+        .map(str::trim)
+        .filter(|f| !f.is_empty())
+        .map(str::to_ascii_lowercase);
+    let validated = match &format {
+        Some(f) => {
+            if !VALID_CONVERT_FORMATS.contains(&f.as_str()) {
+                return Err(AppError::Export(crate::utils::error::ExportError::IoError(
+                    format!("Invalid conversion format: {f} (expected: mp3/aac/flac/wav)"),
+                )));
+            }
+            Some(f.clone())
+        }
+        None => None,
+    };
+    update_config(&config, |cfg| {
+        cfg.export.convert_format = validated;
+    })
+}
+
+/// Add a folder to the watched library folders
+#[tauri::command]
+pub fn add_watch_folder(folder: String, config: State<'_, AppConfig>) -> AppResult<()> {
+    let path = std::path::PathBuf::from(folder.trim());
+    if !path.is_absolute() {
+        return Err(AppError::Library(
+            crate::utils::error::LibraryError::InvalidPath(folder),
+        ));
+    }
+    update_config(&config, |cfg| {
+        if !cfg.library.watch_folders.iter().any(|p| p == &path) {
+            cfg.library.watch_folders.push(path);
+        }
+    })
+}
+
+/// Remove a folder from the watched library folders
+#[tauri::command]
+pub fn remove_watch_folder(folder: String, config: State<'_, AppConfig>) -> AppResult<()> {
+    let path = std::path::PathBuf::from(folder.trim());
+    update_config(&config, |cfg| {
+        cfg.library.watch_folders.retain(|p| p != &path);
+    })
 }

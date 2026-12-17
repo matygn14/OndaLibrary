@@ -68,6 +68,14 @@ pub enum AudioError {
     UnsupportedFormat(String),
     #[error("Resample error: {0}")]
     ResampleError(String),
+    #[error("Invalid device: {0}")]
+    InvalidDevice(String),
+    #[error("Invalid sample rate: {0}")]
+    InvalidSampleRate(String),
+    #[error("Invalid buffer size: {0}")]
+    InvalidBufferSize(String),
+    #[error("Invalid master gain: {0}")]
+    InvalidGain(String),
 }
 
 /// Library-related errors

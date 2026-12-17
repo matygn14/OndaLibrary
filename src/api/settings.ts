@@ -1,0 +1,101 @@
+import { invoke } from '@tauri-apps/api/core';
+import type {
+  AppConfig,
+  AudioDevice,
+} from '../types/settings';
+
+// ===== Settings Commands =====
+
+export async function getSettings(): Promise<AppConfig> {
+  return invoke<AppConfig>('get_settings');
+}
+
+export async function setAudioDevice(
+  deviceName: string
+): Promise<void> {
+  // Empty string restores the system default device.
+  return invoke('set_audio_device', { deviceName });
+}
+
+export async function setSampleRate(
+  sampleRate: number
+): Promise<void> {
+  return invoke('set_sample_rate', { sampleRate });
+}
+
+export async function setBufferSize(
+  bufferSize: number
+): Promise<void> {
+  return invoke('set_buffer_size', { bufferSize });
+}
+
+export async function setMasterGain(
+  masterGain: number
+): Promise<void> {
+  return invoke('set_master_gain', { masterGain });
+}
+
+export async function setUseAsio(enabled: boolean): Promise<void> {
+  return invoke('set_use_asio', { enabled });
+}
+
+export async function setAnalysisThreads(
+  threads: number
+): Promise<void> {
+  return invoke('set_analysis_threads', { threads });
+}
+
+export async function setAnalysisPriority(
+  priority: string
+): Promise<void> {
+  return invoke('set_analysis_priority', { priority });
+}
+
+export async function setAutoAnalyze(enabled: boolean): Promise<void> {
+  return invoke('set_auto_analyze', { enabled });
+}
+
+export async function setExportTarget(
+  target: string
+): Promise<void> {
+  return invoke('set_export_target', { target });
+}
+
+export async function setExportCopyFiles(
+  copyFiles: boolean
+): Promise<void> {
+  return invoke('set_export_copy_files', { copyFiles });
+}
+
+export async function setExportConvertFormat(
+  convertFormat: string | null
+): Promise<void> {
+  // null clears the conversion; the Rust side accepts Option<String>.
+  return invoke('set_export_convert_format', { convertFormat });
+}
+
+export async function addWatchFolder(
+  folder: string
+): Promise<void> {
+  return invoke('add_watch_folder', { folder });
+}
+
+export async function removeWatchFolder(
+  folder: string
+): Promise<void> {
+  return invoke('remove_watch_folder', { folder });
+}
+
+// ===== Audio Device Commands =====
+
+export async function getAudioDevices(): Promise<AudioDevice[]> {
+  return invoke<AudioDevice[]>('get_devices');
+}
+
+export async function setAudioOutputDevice(
+  deviceName: string
+): Promise<void> {
+  // Applies the live change to the preview engine (in addition to persisting
+  // the choice via setAudioDevice).
+  return invoke('set_device', { deviceName });
+}
