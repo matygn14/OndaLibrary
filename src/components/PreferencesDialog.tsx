@@ -516,7 +516,7 @@ function Field({
   hint,
   children,
 }: {
-  label: string;
+  label: ReactNode;
   hint?: string;
   children: ReactNode;
 }) {
@@ -641,6 +641,17 @@ function BasedatosPanel({ cfg, update }: BasedatosPanelProps) {
     setXmlPathDraft(cfg.library.library_xml_path ?? "");
   }, [cfg.library.library_xml_path]);
 
+  const handlePickPath = async () => {
+    try {
+      const path = await s.pickLibraryXmlPath();
+      if (path) {
+        setXmlPathDraft(path);
+      }
+    } catch (e) {
+      console.error("Error picking path:", e);
+    }
+  };
+
   const handleSaveAndGenerate = async () => {
     const path = xmlPathDraft.trim();
     if (!path) return;
@@ -660,22 +671,41 @@ function BasedatosPanel({ cfg, update }: BasedatosPanelProps) {
 
   return (
     <div className="prefs-section">
-      <Field label="Ubicación de OndaLibrary.xml" hint="Ruta donde se guardará el archivo XML tipo iTunes Library.">
-        <input
-          type="text"
-          className="prefs-input"
-          value={xmlPathDraft}
-          onChange={(e) => setXmlPathDraft(e.target.value)}
-          placeholder="C:/Users/Usuario/Music/OndaLibrary.xml"
-        />
-        <button
-          type="button"
-          className="prefs-btn"
-          onClick={handleSaveAndGenerate}
-          disabled={generating || !xmlPathDraft.trim()}
-        >
-          {generating ? "Generando…" : "Guardar y generar"}
-        </button>
+      <Field
+        label={
+          <>
+            Ubicación de OndaLibrary.xml
+            <span className="prefs-hint-inline">
+              (se puede utilizar como iTunes Music Library)
+            </span>
+          </>
+        }
+      >
+        <div className="prefs-input-row">
+          <input
+            type="text"
+            className="prefs-input"
+            value={xmlPathDraft}
+            onChange={(e) => setXmlPathDraft(e.target.value)}
+            placeholder="C:/Users/Usuario/Documentos/OndaLibrary/OndaLibrary.xml"
+          />
+          <button
+            type="button"
+            className="prefs-btn"
+            onClick={handlePickPath}
+            disabled={generating}
+          >
+            Seleccionar
+          </button>
+          <button
+            type="button"
+            className="prefs-btn"
+            onClick={handleSaveAndGenerate}
+            disabled={generating || !xmlPathDraft.trim()}
+          >
+            {generating ? "Generando…" : "Guardar y generar"}
+          </button>
+        </div>
       </Field>
     </div>
   );

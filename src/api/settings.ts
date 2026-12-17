@@ -117,6 +117,11 @@ export async function exportLibraryXml(): Promise<string> {
   return invoke<string>('export_library_xml');
 }
 
+export async function pickLibraryXmlPath(): Promise<string | null> {
+  // Returns the selected path, or null if cancelled.
+  return invoke<string | null>('pick_library_xml_path');
+}
+
 // ===== Audio Device Commands =====
 
 export async function getAudioDevices(): Promise<AudioDevice[]> {

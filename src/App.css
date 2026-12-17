@@ -810,6 +810,25 @@ body {
   outline-offset: -2px;
 }
 
+.prefs-hint-inline {
+  margin-left: 8px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  font-weight: normal;
+}
+
+.prefs-input-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.prefs-input-row .prefs-input {
+  flex: 1;
+  min-width: 200px;
+}
+
 .prefs-empty {
   color: var(--text-dim);
   font-size: 13px;

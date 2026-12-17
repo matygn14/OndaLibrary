@@ -3,6 +3,7 @@
 use crate::utils::config::AppConfig;
 use crate::utils::error::{AppError, AppResult};
 use tauri::State;
+use tauri_plugin_dialog::DialogExt;
 
 /// Sample rates supported by the preview engine (Hz).
 const SUPPORTED_SAMPLE_RATES: [u32; 4] = [44100, 48000, 88200, 96000];
@@ -278,4 +279,18 @@ pub fn set_library_xml_path(path: String, config: State<'_, AppConfig>) -> AppRe
             Some(trimmed)
         };
     })
+}
+
+/// Open a native file dialog to select the OndaLibrary.xml output path.
+/// Returns the selected path (without saving it to config).
+#[tauri::command]
+pub async fn pick_library_xml_path(app: tauri::AppHandle) -> AppResult<Option<String>> {
+    let path = app
+        .dialog()
+        .file()
+        .add_filter("XML Files", &["xml"])
+        .set_title("Seleccionar ubicación para OndaLibrary.xml")
+        .blocking_pick_file();
+
+    Ok(path.map(|p| p.to_string()))
 }
