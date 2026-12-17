@@ -2,6 +2,7 @@
 
 pub mod beatgrid;
 pub mod bpm;
+pub mod fft;
 pub mod key;
 pub mod loudness;
 pub mod types;
@@ -9,10 +10,11 @@ pub mod worker;
 
 use crate::analysis::types::{AnalysisConfig, AnalysisJob, AnalysisProgress};
 use crate::analysis::worker::AnalysisWorker;
+use crate::library::repository::TrackRepository;
 use crate::utils::error::{AnalysisError, AppError, AppResult};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use tokio::sync::mpsc;
 
 /// Analysis manager for Tauri state
@@ -32,11 +34,15 @@ impl AnalysisManager {
     }
 
     /// Initialize the worker with progress channel
-    pub fn init(&mut self, threads: usize) -> AppResult<mpsc::UnboundedReceiver<AnalysisProgress>> {
+    pub fn init(
+        &mut self,
+        threads: usize,
+        tracks: Arc<TrackRepository>,
+    ) -> AppResult<mpsc::UnboundedReceiver<AnalysisProgress>> {
         let (tx, rx) = mpsc::unbounded_channel();
         self.progress_tx = Some(tx.clone());
 
-        let worker = AnalysisWorker::new(tx, self.config.clone(), threads)?;
+        let worker = AnalysisWorker::new(tx, self.config.clone(), threads, tracks)?;
         *self.worker.lock().unwrap() = Some(worker);
 
         Ok(rx)
@@ -136,11 +142,21 @@ impl AnalysisManager {
 
 /// Tauri state management
 pub fn init_analysis(app: &tauri::App, threads: usize, config: AnalysisConfig) -> AppResult<()> {
-    let mut manager = AnalysisManager::new(config);
-    let _rx = manager.init(threads)?;
+    let library = app.state::<crate::library::Library>();
+    let tracks = library.tracks();
 
-    // In a real implementation, we'd spawn a task to forward progress events to frontend
-    // For now, just store the manager
+    let mut manager = AnalysisManager::new(config);
+    let rx = manager.init(threads, tracks)?;
+
+    // Forward progress events to the frontend via Tauri events
+    let app_handle = app.handle().clone();
+    tauri::async_runtime::spawn(async move {
+        let mut rx = rx;
+        while let Some(progress) = rx.recv().await {
+            let _ = app_handle.emit("analysis-progress", progress);
+        }
+    });
+
     app.manage(manager);
     Ok(())
 }

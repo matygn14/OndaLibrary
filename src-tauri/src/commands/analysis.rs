@@ -2,7 +2,7 @@
 
 use crate::analysis::AnalysisManager;
 use crate::analysis::types::AnalysisJob;
-use crate::utils::error::{AppError, AppResult};
+use crate::utils::error::AppResult;
 use tauri::State;
 
 // ===== Analysis Commands =====
@@ -21,22 +21,10 @@ pub fn analyze_track(
 #[tauri::command]
 pub fn analyze_batch(
     track_ids: Vec<i64>,
-    paths: Vec<String>,
+    force_reanalyze: bool,
     manager: State<'_, AnalysisManager>,
 ) -> AppResult<Vec<u64>> {
-    if track_ids.len() != paths.len() {
-        return Err(AppError::Analysis(
-            crate::utils::error::AnalysisError::InvalidData(
-                "track_ids and paths must have same length".to_string(),
-            ),
-        ));
-    }
-
-    let mut handles = Vec::new();
-    for (track_id, path) in track_ids.into_iter().zip(paths) {
-        handles.push(manager.analyze_track(track_id, std::path::PathBuf::from(path))?);
-    }
-    Ok(handles)
+    manager.analyze_batch(track_ids, force_reanalyze)
 }
 
 /// Get analysis status for a track

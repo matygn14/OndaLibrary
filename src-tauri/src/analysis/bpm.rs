@@ -4,6 +4,7 @@ use crate::analysis::types::{AnalysisHandle, AnalysisStage};
 use crate::audio::decoder::decode_file;
 use crate::audio::types::DecodedTrack;
 use crate::utils::error::{AppError, AppResult};
+use std::collections::VecDeque;
 
 /// BPM detection configuration
 #[derive(Debug, Clone)]
@@ -169,64 +170,96 @@ fn convert_to_mono(stereo: &[f32]) -> Vec<f32> {
         .collect()
 }
 
-/// Detect onsets using spectral flux (simple implementation)
+/// Detect onsets using a real FFT + half-wave-rectified spectral flux with
+/// an adaptive local threshold (mean + k·std of recent flux history), like
+/// Rekordbox-style onset detection.
 fn detect_onsets(
     audio: &[f32],
     sample_rate: u32,
     threshold: f32,
     handle: &AnalysisHandle,
 ) -> AppResult<Vec<f64>> {
-    // onset times in seconds
-    if handle.is_cancelled() {
-        return Err(AppError::Analysis(
-            crate::utils::error::AnalysisError::Cancelled,
-        ));
+    if audio.len() < 4096 {
+        return Ok(Vec::new());
     }
 
-    // Simple spectral flux onset detection
     let frame_size = 2048;
     let hop_size = 512;
-    let mut prev_magnitude = vec![0.0f32; frame_size / 2];
-    let mut onsets = Vec::new();
+    let num_frames = 1 + (audio.len() - frame_size) / hop_size;
+    if num_frames < 8 {
+        return Ok(Vec::new());
+    }
 
-    for (frame_idx, frame) in audio.chunks(hop_size).enumerate() {
-        if frame.len() < frame_size {
-            break;
+    let window = super::fft::hann_window(frame_size);
+
+    // --- Pass 1: per-frame half-wave-rectified spectral flux ---
+    let mut prev_mag = vec![0.0f32; frame_size / 2];
+    let mut flux = vec![0.0f32; num_frames];
+
+    for (f, flux_f) in flux.iter_mut().enumerate() {
+        let start = f * hop_size;
+        let mut windowed = vec![0.0f32; frame_size];
+        for i in 0..frame_size {
+            windowed[i] = audio[start + i] * window[i];
         }
+        let out = super::fft::fft_real(&windowed, frame_size);
+        let mag: Vec<f32> = (0..frame_size / 2)
+            .map(|k| (out[2 * k] * out[2 * k] + out[2 * k + 1] * out[2 * k + 1]).sqrt())
+            .collect();
 
-        // Compute magnitude spectrum (simplified - using first frame_size samples)
-        let mut magnitude = vec![0.0f32; frame_size / 2];
-        for i in 0..frame_size / 2 {
-            let real = frame[i * 2];
-            let imag = if i * 2 + 1 < frame_size {
-                frame[i * 2 + 1]
-            } else {
-                0.0
-            };
-            magnitude[i] = (real * real + imag * imag).sqrt();
-        }
-
-        // Compute spectral flux
-        let mut flux = 0.0f32;
-        for i in 0..frame_size / 2 {
-            let diff = magnitude[i] - prev_magnitude[i];
+        let mut frame_flux = 0.0f32;
+        for (i, &prev) in mag.iter().zip(prev_mag.iter()) {
+            let diff = *i - prev;
             if diff > 0.0 {
-                flux += diff;
+                frame_flux += diff;
             }
         }
-
-        prev_magnitude = magnitude;
-
-        // Detect onset
-        if flux > threshold * 100.0 {
-            let time = frame_idx as f64 * hop_size as f64 / sample_rate as f64;
-            onsets.push(time);
-        }
+        *flux_f = frame_flux;
+        prev_mag = mag;
 
         if handle.is_cancelled() {
             return Err(AppError::Analysis(
                 crate::utils::error::AnalysisError::Cancelled,
             ));
+        }
+    }
+
+    // Normalize flux to [0,1] so the threshold config is meaningful
+    let peak = flux.iter().fold(0.0f32, |m, &v| v.max(m));
+    if peak <= 0.0 {
+        return Ok(Vec::new());
+    }
+    let inv_peak = 1.0 / peak;
+    for v in flux.iter_mut() {
+        *v *= inv_peak;
+    }
+
+    // --- Pass 2: adaptive threshold + refractory de-duplication ---
+    let mut onsets: Vec<f64> = Vec::new();
+    let history_len = 43; // ~0.42s at 102.4 Hz frame rate
+    let mut history: VecDeque<f32> = VecDeque::with_capacity(history_len);
+    let mut last_onset_frame: i64 = i64::MIN;
+
+    for (f, &v) in flux.iter().enumerate() {
+        if history.len() >= 43 {
+            let mean = history.iter().sum::<f32>() / history.len() as f32;
+            let var =
+                history.iter().map(|x| (x - mean) * (x - mean)).sum::<f32>() / history.len() as f32;
+            let std = var.sqrt();
+            let thr = mean + 1.5 * std;
+            if v > thr && v > threshold * 0.1 {
+                // Refractory: min interval of 60 / max_bpm ≈ 0.3s → ~31 frames
+                const REFRACTORY: i64 = 31;
+                if f as i64 - last_onset_frame >= REFRACTORY {
+                    let time = f as f64 * hop_size as f64 / sample_rate as f64;
+                    onsets.push(time);
+                    last_onset_frame = f as i64;
+                }
+            }
+        }
+        history.push_back(v);
+        if history.len() > history_len {
+            history.pop_front();
         }
     }
 

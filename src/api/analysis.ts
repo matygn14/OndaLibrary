@@ -1,0 +1,44 @@
+import { invoke } from '@tauri-apps/api/core';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import type { AnalysisJob, AnalysisProgress } from '../types/analysis';
+
+// ===== Analysis Commands =====
+
+export async function analyzeTrack(
+  trackId: number,
+  path: string
+): Promise<number> {
+  return invoke<number>('analyze_track', { trackId, path });
+}
+
+export async function analyzeBatch(
+  trackIds: number[],
+  forceReanalyze: boolean
+): Promise<number[]> {
+  return invoke<number[]>('analyze_batch', {
+    trackIds,
+    forceReanalyze,
+  });
+}
+
+export async function getAnalysisStatus(
+  trackId: number
+): Promise<AnalysisJob | null> {
+  return invoke<AnalysisJob | null>('get_status', { trackId });
+}
+
+export async function cancelAnalysis(trackId: number): Promise<void> {
+  return invoke('cancel', { trackId });
+}
+
+/**
+ * Subscribe to analysis progress events emitted by the backend.
+ * Returns an unlisten function to stop receiving updates.
+ */
+export function onAnalysisProgress(
+  onProgress: (progress: AnalysisProgress) => void
+): Promise<UnlistenFn> {
+  return listen<AnalysisProgress>('analysis-progress', (event) => {
+    onProgress(event.payload);
+  });
+}

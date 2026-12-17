@@ -6,6 +6,8 @@ export type MenuAction =
   | "import-playlist"
   | "show-missing"
   | "show-duplicates"
+  | "analyze-library"
+  | "analyze-library-force"
   | "backup-save"
   | "backup-restore"
   | "backup-manage"
@@ -39,6 +41,21 @@ const archivoMenuItems: MenuItem[] = [
   { label: "", divider: true },
   { label: "Mostrar todos los archivos ausentes", action: "show-missing" },
   { label: "Mostrar todos los archivos duplicados", action: "show-duplicates" },
+  { label: "", divider: true },
+  {
+    label: "Analizar",
+    submenu: [
+      {
+        label: "Analizar biblioteca",
+        action: "analyze-library",
+        shortcut: "Ctrl+A",
+      },
+      {
+        label: "Reanalizar biblioteca",
+        action: "analyze-library-force",
+      },
+    ],
+  },
   { label: "", divider: true },
   {
     label: "Biblioteca",

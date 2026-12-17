@@ -8,6 +8,8 @@ use crate::analysis::types::{
     AnalysisConfig, AnalysisHandle, AnalysisJob, AnalysisProgress, AnalysisResult, AnalysisStage,
     AnalysisStatus, BatchAnalysisRequest,
 };
+use crate::library::repository::TrackRepository;
+use crate::library::types::AnalysisData;
 use crate::utils::error::{AnalysisError, AppError, AppResult};
 use chrono::Utc;
 use rayon::ThreadPoolBuilder;
@@ -27,6 +29,7 @@ pub struct AnalysisWorker {
     progress_tx: mpsc::UnboundedSender<AnalysisProgress>,
     config: AnalysisConfig,
     running: Arc<AtomicBool>,
+    tracks: Arc<TrackRepository>,
 }
 
 impl AnalysisWorker {
@@ -34,6 +37,7 @@ impl AnalysisWorker {
         progress_tx: mpsc::UnboundedSender<AnalysisProgress>,
         config: AnalysisConfig,
         threads: usize,
+        tracks: Arc<TrackRepository>,
     ) -> AppResult<Self> {
         let pool = ThreadPoolBuilder::new()
             .num_threads(threads)
@@ -48,6 +52,7 @@ impl AnalysisWorker {
             progress_tx,
             config,
             running: Arc::new(AtomicBool::new(true)),
+            tracks,
         })
     }
 
@@ -74,18 +79,18 @@ impl AnalysisWorker {
         let progress_tx = self.progress_tx.clone();
         let config = self.config.clone();
         let running = self.running.clone();
+        let tracks = self.tracks.clone();
 
         // Spawn on Rayon pool
         self.pool.spawn(move || {
-            if let Err(e) = run_analysis_job(
-                job_id,
-                track_id,
-                track_path,
-                &config,
-                &jobs,
-                &progress_tx,
-                &running,
-            ) {
+            let ctx = JobContext {
+                config: &config,
+                jobs: &jobs,
+                progress_tx: &progress_tx,
+                running: &running,
+                tracks: &tracks,
+            };
+            if let Err(e) = run_analysis_job(job_id, track_id, track_path, &ctx) {
                 // Update job with error
                 #[allow(clippy::collapsible_if)]
                 if let Ok(mut jobs) = jobs.lock() {
@@ -112,11 +117,14 @@ impl AnalysisWorker {
     pub fn analyze_batch(&self, request: BatchAnalysisRequest) -> AppResult<Vec<u64>> {
         let mut job_ids = Vec::new();
 
-        // In a real implementation, this would look up track paths from the database
-        // For now, we just return empty as we need the library to get paths
-        for _track_id in request.track_ids {
-            // Would need to get path from library
-            job_ids.push(0);
+        for track_id in request.track_ids {
+            let track = self.tracks.get(track_id)?;
+            let Some(track) = track else {
+                return Err(AppError::Library(
+                    crate::utils::error::LibraryError::TrackNotFound(track_id),
+                ));
+            };
+            job_ids.push(self.analyze_track(track_id, PathBuf::from(track.path))?);
         }
 
         Ok(job_ids)
@@ -176,16 +184,28 @@ impl AnalysisWorker {
     }
 }
 
+/// Context shared with a running analysis job
+#[derive(Clone)]
+struct JobContext<'a> {
+    config: &'a AnalysisConfig,
+    jobs: &'a Arc<Mutex<HashMap<u64, AnalysisJob>>>,
+    progress_tx: &'a mpsc::UnboundedSender<AnalysisProgress>,
+    running: &'a Arc<AtomicBool>,
+    tracks: &'a Arc<TrackRepository>,
+}
+
 /// Run a single analysis job
 fn run_analysis_job(
     job_id: u64,
     track_id: i64,
     track_path: PathBuf,
-    config: &AnalysisConfig,
-    jobs: &Arc<Mutex<HashMap<u64, AnalysisJob>>>,
-    progress_tx: &mpsc::UnboundedSender<AnalysisProgress>,
-    _running: &Arc<AtomicBool>,
+    ctx: &JobContext<'_>,
 ) -> AppResult<()> {
+    let jobs = ctx.jobs;
+    let progress_tx = ctx.progress_tx;
+    let config = ctx.config;
+    let tracks = ctx.tracks;
+
     // Update job to running
     {
         let mut jobs = jobs.lock().unwrap();
@@ -242,7 +262,7 @@ fn run_analysis_job(
     )?;
 
     // Create result
-    let _result = AnalysisResult {
+    let result = AnalysisResult {
         track_id,
         bpm: bpm_result.bpm,
         bpm_confidence: bpm_result.confidence,
@@ -253,6 +273,33 @@ fn run_analysis_job(
         loudness_true_peak: loudness.true_peak_db,
         analyzed_at: Utc::now(),
     };
+
+    // Persist to database
+    if !ctx.running.load(Ordering::Relaxed) {
+        return Err(AppError::Analysis(AnalysisError::Cancelled));
+    }
+    let _ = progress_tx.send(AnalysisProgress {
+        job_id,
+        track_id,
+        stage: AnalysisStage::Saving,
+        progress: 0.95,
+        message: "Saving analysis to database".to_string(),
+    });
+
+    let beatgrid_json = serde_json::to_string(&result.beatgrid).unwrap_or_default();
+    let analysis_data = AnalysisData {
+        track_id,
+        bpm: result.bpm,
+        bpm_confidence: result.bpm_confidence,
+        key: result.key.clone(),
+        key_confidence: result.key_confidence,
+        beatgrid_json,
+        loudness_lufs: result.loudness_lufs,
+        loudness_true_peak: result.loudness_true_peak,
+        analyzed_at: result.analyzed_at,
+    };
+
+    tracks.update_analysis(track_id, &analysis_data)?;
 
     // Update job as completed
     {
@@ -272,8 +319,6 @@ fn run_analysis_job(
         message: "Analysis complete".to_string(),
     });
 
-    // In a real implementation, we'd save to database here
-    // For now, just return the result
     Ok(())
 }
 
