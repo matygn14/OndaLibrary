@@ -2,7 +2,7 @@ use crate::audio::decoder::decode_file;
 use crate::library::repository::TrackRepository;
 use crate::library::types::{ImportProgress, ImportResult, NewTrack};
 use crate::utils::error::{AppResult, LibraryError};
-use lofty::{Accessor, read_from_path};
+use lofty::{Accessor, ItemKey, read_from_path};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -12,11 +12,20 @@ use tokio::sync::mpsc;
 /// Supported audio extensions
 const AUDIO_EXTENSIONS: &[&str] = &["mp3", "flac", "ogg", "m4a", "aac", "wav", "opus"];
 
+/// Subfolder name inside OndaLibrary where copied files are stored
+const MUSIC_LIBRARY_SUBDIR: &str = "Music Library";
+
 /// Library folder scanner with file watching
 pub struct Scanner {
     repo: Arc<TrackRepository>,
     watcher: Option<RecommendedWatcher>,
     watch_tx: Option<mpsc::UnboundedSender<Event>>,
+    /// Base path for the OndaLibrary folder (where Music Library subfolder lives)
+    library_base_path: Option<PathBuf>,
+    /// Whether to copy imported files into the library folder
+    copy_to_library: bool,
+    /// Whether to keep the library folder organized (subfolders by artist/album)
+    keep_library_organized: bool,
 }
 
 impl Scanner {
@@ -25,7 +34,22 @@ impl Scanner {
             repo,
             watcher: None,
             watch_tx: None,
+            library_base_path: None,
+            copy_to_library: false,
+            keep_library_organized: false,
         }
+    }
+
+    /// Configure library folder options (call before import)
+    pub fn set_library_options(
+        &mut self,
+        library_base_path: Option<PathBuf>,
+        copy_to_library: bool,
+        keep_library_organized: bool,
+    ) {
+        self.library_base_path = library_base_path;
+        self.copy_to_library = copy_to_library;
+        self.keep_library_organized = keep_library_organized;
     }
 
     /// Scan a folder recursively for audio files and import them
@@ -78,6 +102,7 @@ impl Scanner {
     }
 
     /// Process a single audio file: extract metadata, compute hash, check duplicates
+    /// and optionally copy to library folder
     async fn process_file(&self, path: &Path) -> AppResult<Option<NewTrack>> {
         // Compute file hash for duplicate detection
         let hash = compute_file_hash(path)?;
@@ -88,15 +113,43 @@ impl Scanner {
         }
 
         // Extract metadata from tags
-        let (title, artist, album, genre, duration_ms, sample_rate, channels, bitrate) =
-            extract_metadata(path).await?;
+        let (
+            title,
+            artist,
+            album,
+            genre,
+            duration_ms,
+            sample_rate,
+            channels,
+            bitrate,
+            track_number,
+            _disc_number,
+        ) = extract_metadata(path).await?;
 
         // Verify it's a valid audio file by attempting to decode header
         let _ = decode_file(path, 44100)
             .map_err(|_| LibraryError::InvalidAudioFile(path.display().to_string()))?;
 
+        // Optionally copy file to library folder
+        let dest_path = if self.copy_to_library && self.library_base_path.is_some() {
+            let dest = self.compute_dest_path(
+                path,
+                artist.as_deref(),
+                album.as_deref(),
+                title.as_deref(),
+                track_number,
+            )?;
+            // Copy file into the library folder (skip if source and dest are the same)
+            if path != dest {
+                std::fs::copy(path, &dest)?;
+            }
+            dest
+        } else {
+            path.to_path_buf()
+        };
+
         Ok(Some(NewTrack {
-            path: path.to_path_buf(),
+            path: dest_path,
             hash,
             title,
             artist,
@@ -109,7 +162,52 @@ impl Scanner {
         }))
     }
 
-    /// Start watching a folder for changes
+    /// Compute the destination path for a file in the library folder
+    fn compute_dest_path(
+        &self,
+        source: &Path,
+        artist: Option<&str>,
+        album: Option<&str>,
+        title: Option<&str>,
+        track_number: u32,
+    ) -> AppResult<PathBuf> {
+        // Build the new filename: if the track has a number, prefix it as
+        // "01 - Title"; otherwise use the title (or fall back to the original name)
+        let original_name = source
+            .file_name()
+            .map(|f| f.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let filename = match title {
+            Some(title) => {
+                if track_number > 0 {
+                    format!("{:02} - {}", track_number, title)
+                } else {
+                    title.to_string()
+                }
+            }
+            None => original_name,
+        };
+
+        let base = self.library_base_path.as_deref().ok_or_else(|| {
+            LibraryError::InvalidAudioFile("Ruta de biblioteca no configurada".to_string())
+        })?;
+
+        // Under organization mode the file goes inside
+        // Music Library/<artist>/<album>/; otherwise it goes flat into Music Library/
+        let organize = self.keep_library_organized && artist.is_some() && album.is_some();
+        let mut dest = PathBuf::from(base).join(MUSIC_LIBRARY_SUBDIR);
+        if organize {
+            dest = dest.join(artist.unwrap_or(""));
+            dest = dest.join(album.unwrap_or(""));
+        }
+        dest = dest.join(&filename);
+
+        // Ensure parent directory exists
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        Ok(dest)
+    }
     pub fn start_watch(&mut self, path: &Path) -> AppResult<()> {
         let (tx, mut rx) = mpsc::unbounded_channel();
         self.watch_tx = Some(tx.clone());
@@ -187,14 +285,16 @@ fn compute_file_hash(path: &Path) -> AppResult<String> {
 async fn extract_metadata(
     path: &Path,
 ) -> AppResult<(
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    u64,
-    u32,
-    u16,
-    u32,
+    Option<String>, // title
+    Option<String>, // artist
+    Option<String>, // album
+    Option<String>, // genre
+    u64,            // duration_ms
+    u32,            // sample_rate
+    u16,            // channels
+    u32,            // bitrate
+    u32,            // track_number (0 if unknown)
+    Option<u32>,    // disc_number (None if unknown)
 )> {
     let tagged_file =
         read_from_path(path, true).map_err(|e| LibraryError::MetadataError(e.to_string()))?;
@@ -223,6 +323,17 @@ async fn extract_metadata(
     // Fallback: use filename as title if no tag
     let title = title.or_else(|| path.file_stem().and_then(|s| s.to_str()).map(String::from));
 
+    // Extract track number and disc number using lofty ItemKey
+    let track_number = tag
+        .as_ref()
+        .and_then(|t| t.get_string(&ItemKey::TrackNumber))
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(0);
+    let disc_number = tag
+        .as_ref()
+        .and_then(|t| t.get_string(&ItemKey::DiscNumber))
+        .and_then(|s| s.parse::<u32>().ok());
+
     Ok((
         title,
         artist,
@@ -232,6 +343,8 @@ async fn extract_metadata(
         sample_rate,
         channels,
         bitrate,
+        track_number,
+        disc_number,
     ))
 }
 
@@ -277,8 +390,18 @@ async fn process_single_file(repo: &TrackRepository, path: &Path) -> AppResult<O
         return Ok(None);
     }
 
-    let (title, artist, album, genre, duration_ms, sample_rate, channels, bitrate) =
-        extract_metadata(path).await?;
+    let (
+        title,
+        artist,
+        album,
+        genre,
+        duration_ms,
+        sample_rate,
+        channels,
+        bitrate,
+        _track_number,
+        _disc_number,
+    ) = extract_metadata(path).await?;
 
     let _ = decode_file(path, 44100)
         .map_err(|_| LibraryError::InvalidAudioFile(path.display().to_string()))?;
