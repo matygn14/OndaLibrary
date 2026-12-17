@@ -78,10 +78,7 @@ const MAIN_CATS: MainCat[] = [
   {
     id: "analisis",
     label: "Análisis",
-    subs: [
-      { id: "desempeno", label: "Desempeño" },
-      { id: "importacion", label: "Importación" },
-    ],
+    subs: [{ id: "desempeno", label: "Desempeño" }],
   },
   {
     id: "dj",
@@ -92,11 +89,6 @@ const MAIN_CATS: MainCat[] = [
     id: "teclado",
     label: "Teclado",
     subs: [{ id: "atajos", label: "Atajos" }],
-  },
-  {
-    id: "avanzado",
-    label: "Avanzado",
-    subs: [{ id: "carpetas", label: "Carpetas" }],
   },
 ];
 
@@ -115,7 +107,6 @@ export default function PreferencesDialog({
   const [sub, setSub] = useState(MAIN_CATS[0].subs[0].id);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  const [newFolder, setNewFolder] = useState("");
   const loadedRef = useRef(false);
 
   // Load settings + devices when the dialog opens.
@@ -378,122 +369,6 @@ export default function PreferencesDialog({
                 }
                 options={PRIORITIES}
               />
-            </Field>
-          </div>
-        );
-      case "importacion":
-        return (
-          <div className="prefs-section">
-            <Toggle
-              checked={cfg.library.auto_analyze_on_import}
-              label="Analizar automáticamente al importar"
-              hint="Al importar pistas, lanzar el análisis de BPM, tonalidad y rejilla sin pedirlo."
-              onChange={(v) =>
-                update(
-                  () => s.setAutoAnalyze(v),
-                  (c) => ({
-                    ...c,
-                    library: { ...c.library, auto_analyze_on_import: v },
-                  })
-                )
-              }
-            />
-          </div>
-        );
-      case "carpetas":
-        return (
-          <div className="prefs-section">
-            <Field
-              label="Carpetas vigiladas"
-              hint="OndaLibrary observa estas carpetas para detectar pistas nuevas o modificadas."
-            >
-              <div className="prefs-folder-list">
-                {cfg.library.watch_folders.length === 0 && (
-                  <p className="prefs-empty">Ninguna carpeta vigilada.</p>
-                )}
-                {cfg.library.watch_folders.map((folder) => (
-                  <div className="prefs-folder-row" key={folder}>
-                    <span className="prefs-folder-path">{folder}</span>
-                    <button
-                      type="button"
-                      className="prefs-icon-btn"
-                      title="Quitar carpeta"
-                      onClick={() =>
-                        update(
-                          () => s.removeWatchFolder(folder),
-                          (c) => ({
-                            ...c,
-                            library: {
-                              ...c.library,
-                              watch_folders: c.library.watch_folders.filter(
-                                (f) => f !== folder
-                              ),
-                            },
-                          })
-                        )
-                      }
-                    >
-                      ✕
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </Field>
-            <Field label="Añadir carpeta">
-              <div className="prefs-add-row">
-                <input
-                  type="text"
-                  className="prefs-input"
-                  placeholder="C:\Música\DJ\Nuevo"
-                  value={newFolder}
-                  onChange={(e) => setNewFolder(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && newFolder.trim()) {
-                      void update(
-                        () => s.addWatchFolder(newFolder.trim()),
-                        (c) =>
-                          c.library.watch_folders.includes(newFolder.trim())
-                            ? c
-                            : {
-                                ...c,
-                                library: {
-                                  ...c.library,
-                                  watch_folders: [
-                                    ...c.library.watch_folders,
-                                    newFolder.trim(),
-                                  ],
-                                },
-                              }
-                      ).then(() => setNewFolder(""));
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  className="prefs-btn"
-                  disabled={!newFolder.trim()}
-                  onClick={() =>
-                    void update(
-                      () => s.addWatchFolder(newFolder.trim()),
-                      (c) =>
-                        c.library.watch_folders.includes(newFolder.trim())
-                          ? c
-                          : {
-                              ...c,
-                              library: {
-                                ...c.library,
-                                watch_folders: [
-                                  ...c.library.watch_folders,
-                                  newFolder.trim(),
-                                ],
-                              },
-                            }
-                    ).then(() => setNewFolder(""))
-                  }
-                >
-                  Añadir
-                </button>
-              </div>
             </Field>
           </div>
         );
