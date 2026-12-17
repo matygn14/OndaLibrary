@@ -292,14 +292,20 @@ body {
 
 .player-btn-play {
   width: 52px;
-  background: var(--accent);
-  border-color: var(--accent);
+  background: #62c26b;
+  border-color: #4ba455;
+  color: var(--bg);
+}
+
+.player-btn-cue {
+  background: #f5a623;
+  border-color: #d18a14;
+  color: var(--bg);
 }
 
 .player-btn-cue-set {
-  background: var(--accent-2);
-  border-color: var(--accent-2);
-  color: var(--bg);
+  background: #ffcf7a;
+  border-color: #e0a94e;
 }
 
 /* ---- Player controls layout ---- */
