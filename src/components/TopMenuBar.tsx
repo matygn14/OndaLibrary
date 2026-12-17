@@ -161,7 +161,7 @@ export default function TopMenuBar({ onAction }: TopMenuBarProps) {
   const renderMenu = (items: MenuItem[], path: OpenMenuPath, isRoot: boolean) => {
     const isOpen = isMenuOpen(path);
 
-    if (!isOpen && !isRoot) return null;
+    if (!isOpen) return null;
 
     return (
       <ul
