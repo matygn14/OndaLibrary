@@ -246,3 +246,36 @@ pub fn set_next_downbeat_hotkey(hotkey: String, config: State<'_, AppConfig>) ->
         cfg.hotkeys.next_downbeat = key.to_string();
     })
 }
+
+/// Generate and export the iTunes-style library XML (OndaLibrary.xml) to the configured path.
+/// The path must be set in config.library.library_xml_path.
+#[tauri::command]
+pub fn export_library_xml(
+    config: State<'_, AppConfig>,
+    library: State<'_, crate::library::Library>,
+) -> AppResult<String> {
+    let path = config
+        .library
+        .library_xml_path
+        .as_deref()
+        .ok_or_else(|| AppError::Config("library_xml_path not set in config".into()))?;
+
+    let path_buf = std::path::PathBuf::from(path);
+    library.export_library_xml(&path_buf)?;
+
+    Ok(path.to_string())
+}
+
+/// Set the output path for the iTunes-style library XML export.
+/// The path is persisted in config.json.
+#[tauri::command]
+pub fn set_library_xml_path(path: String, config: State<'_, AppConfig>) -> AppResult<()> {
+    let trimmed = path.trim().to_string();
+    update_config(&config, |cfg| {
+        cfg.library.library_xml_path = if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed)
+        };
+    })
+}

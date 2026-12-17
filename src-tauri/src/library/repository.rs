@@ -138,6 +138,19 @@ impl TrackRepository {
         })
     }
 
+    /// Get all tracks in the library (no filtering or pagination)
+    pub fn list_all(&self) -> AppResult<Vec<Track>> {
+        let conn = self.pool.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT id, path, hash, title, artist, album, genre, bpm, key, duration_ms, sample_rate, channels, date_added, date_modified, bitrate
+             FROM tracks ORDER BY id",
+        )?;
+        let tracks = stmt
+            .query_map([], row_to_track)?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(tracks)
+    }
+
     /// Get a single track by ID
     pub fn get(&self, id: i64) -> AppResult<Option<Track>> {
         let conn = self.pool.lock().unwrap();

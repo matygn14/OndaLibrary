@@ -30,6 +30,9 @@ pub struct AudioConfig {
 pub struct LibraryConfig {
     pub watch_folders: Vec<PathBuf>,
     pub auto_analyze_on_import: bool,
+    /// Output path for the iTunes-style OndaLibrary.xml export (None = not set)
+    #[serde(default)]
+    pub library_xml_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -75,6 +78,7 @@ impl Default for AppConfig {
             library: LibraryConfig {
                 watch_folders: vec![],
                 auto_analyze_on_import: true,
+                library_xml_path: None,
             },
             analysis: AnalysisConfig {
                 thread_count: num_cpus::get(),

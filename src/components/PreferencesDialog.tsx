@@ -378,7 +378,7 @@ export default function PreferencesDialog({
           </div>
         );
       case "basedatos":
-        return <div className="prefs-section" />;
+        return <BasedatosPanel cfg={cfg} update={update} />;
       case "exportacion":
         return (
           <div className="prefs-section">
@@ -622,6 +622,61 @@ function Slider({
         onPointerUp={() => onCommit(draft)}
         onBlur={() => onCommit(draft)}
       />
+    </div>
+  );
+}
+
+// ===== Base de datos panel =====
+
+interface BasedatosPanelProps {
+  cfg: AppConfig;
+  update: (setter: () => Promise<void>, mutate: (c: AppConfig) => AppConfig) => Promise<void>;
+}
+
+function BasedatosPanel({ cfg, update }: BasedatosPanelProps) {
+  const [xmlPathDraft, setXmlPathDraft] = useState(cfg.library.library_xml_path ?? "");
+  const [generating, setGenerating] = useState(false);
+
+  useEffect(() => {
+    setXmlPathDraft(cfg.library.library_xml_path ?? "");
+  }, [cfg.library.library_xml_path]);
+
+  const handleSaveAndGenerate = async () => {
+    const path = xmlPathDraft.trim();
+    if (!path) return;
+    setGenerating(true);
+    try {
+      await update(
+        async () => {
+          await s.setLibraryXmlPath(path);
+          await s.exportLibraryXml();
+        },
+        (c) => ({ ...c, library: { ...c.library, library_xml_path: path } })
+      );
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  return (
+    <div className="prefs-section">
+      <Field label="Ubicación de OndaLibrary.xml" hint="Ruta donde se guardará el archivo XML tipo iTunes Library.">
+        <input
+          type="text"
+          className="prefs-input"
+          value={xmlPathDraft}
+          onChange={(e) => setXmlPathDraft(e.target.value)}
+          placeholder="C:/Users/Usuario/Music/OndaLibrary.xml"
+        />
+        <button
+          type="button"
+          className="prefs-btn"
+          onClick={handleSaveAndGenerate}
+          disabled={generating || !xmlPathDraft.trim()}
+        >
+          {generating ? "Generando…" : "Guardar y generar"}
+        </button>
+      </Field>
     </div>
   );
 }

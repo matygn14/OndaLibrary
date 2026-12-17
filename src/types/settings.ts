@@ -11,6 +11,7 @@ export interface AudioSettings {
 export interface LibrarySettings {
   watch_folders: string[];
   auto_analyze_on_import: boolean;
+  library_xml_path: string | null;
 }
 
 export interface AnalysisSettings {

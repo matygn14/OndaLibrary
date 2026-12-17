@@ -103,6 +103,20 @@ export async function setNextDownbeatHotkey(
   return invoke('set_next_downbeat_hotkey', { hotkey });
 }
 
+// ===== Library XML Export =====
+
+export async function setLibraryXmlPath(
+  path: string
+): Promise<void> {
+  // Empty string clears the path.
+  return invoke('set_library_xml_path', { path });
+}
+
+export async function exportLibraryXml(): Promise<string> {
+  // Returns the path the XML was written to.
+  return invoke<string>('export_library_xml');
+}
+
 // ===== Audio Device Commands =====
 
 export async function getAudioDevices(): Promise<AudioDevice[]> {

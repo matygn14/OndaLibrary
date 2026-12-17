@@ -1,6 +1,7 @@
 //! Library module: track management, playlists, scanning, persistence
 
 pub mod db;
+pub mod library_xml;
 pub mod migrations;
 pub mod repository;
 pub mod scanner;
@@ -172,6 +173,11 @@ impl Library {
     /// Search tracks using FTS5
     pub fn search_tracks(&self, query: &str, page: Page) -> AppResult<PagedResult<Track>> {
         self.track_repo.search_fts(query, page)
+    }
+
+    /// Export library to iTunes-style XML (plist format)
+    pub fn export_library_xml(&self, path: &std::path::Path) -> AppResult<()> {
+        crate::library::library_xml::write_library_xml(path, &self.track_repo, &self.playlist_repo)
     }
 
     /// Create export job
