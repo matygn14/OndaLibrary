@@ -634,37 +634,37 @@ interface BasedatosPanelProps {
 }
 
 function BasedatosPanel({ cfg, update }: BasedatosPanelProps) {
-  const [xmlPathDraft, setXmlPathDraft] = useState(cfg.library.library_xml_path ?? "");
+  const [xmlPath, setXmlPath] = useState(cfg.library.library_xml_path ?? "");
   const [generating, setGenerating] = useState(false);
 
   useEffect(() => {
-    setXmlPathDraft(cfg.library.library_xml_path ?? "");
+    setXmlPath(cfg.library.library_xml_path ?? "");
   }, [cfg.library.library_xml_path]);
 
-  const handlePickPath = async () => {
+  const handlePickFolder = async () => {
     try {
-      const path = await s.pickLibraryXmlPath();
-      if (path) {
-        setXmlPathDraft(path);
+      const folder = await s.pickLibraryXmlFolder();
+      if (!folder) return;
+
+      // Construct the full path: selected folder + OndaLibrary.xml
+      const fullPath = `${folder.replace(/\\/g, "/")}/OndaLibrary.xml`;
+
+      setGenerating(true);
+      try {
+        // Persist the path and generate the XML
+        await update(
+          async () => {
+            await s.setLibraryXmlPath(fullPath);
+            await s.exportLibraryXml();
+          },
+          (c) => ({ ...c, library: { ...c.library, library_xml_path: fullPath } })
+        );
+        setXmlPath(fullPath);
+      } finally {
+        setGenerating(false);
       }
     } catch (e) {
-      console.error("Error picking path:", e);
-    }
-  };
-
-  const handleSaveAndGenerate = async () => {
-    const path = xmlPathDraft.trim();
-    if (!path) return;
-    setGenerating(true);
-    try {
-      await update(
-        async () => {
-          await s.setLibraryXmlPath(path);
-          await s.exportLibraryXml();
-        },
-        (c) => ({ ...c, library: { ...c.library, library_xml_path: path } })
-      );
-    } finally {
+      console.error("Error picking folder:", e);
       setGenerating(false);
     }
   };
@@ -685,28 +685,42 @@ function BasedatosPanel({ cfg, update }: BasedatosPanelProps) {
           <input
             type="text"
             className="prefs-input"
-            value={xmlPathDraft}
-            onChange={(e) => setXmlPathDraft(e.target.value)}
+            value={xmlPath}
+            readOnly
             placeholder="C:/Users/Usuario/Documentos/OndaLibrary/OndaLibrary.xml"
           />
           <button
             type="button"
             className="prefs-btn"
-            onClick={handlePickPath}
+            onClick={handlePickFolder}
             disabled={generating}
           >
-            Seleccionar
-          </button>
-          <button
-            type="button"
-            className="prefs-btn"
-            onClick={handleSaveAndGenerate}
-            disabled={generating || !xmlPathDraft.trim()}
-          >
-            {generating ? "Generando…" : "Guardar y generar"}
+            {generating ? "Generando…" : "Seleccionar carpeta"}
           </button>
         </div>
       </Field>
+
+      <Toggle
+        checked={cfg.library.copy_to_library}
+        label="Copiar en Onda Library los archivos agregados a la biblioteca"
+        onChange={(v) =>
+          update(
+            () => s.setCopyToLibrary(v),
+            (c) => ({ ...c, library: { ...c.library, copy_to_library: v } })
+          )
+        }
+      />
+
+      <Toggle
+        checked={cfg.library.keep_library_organized}
+        label="Mantener organizada la carpeta Onda Library"
+        onChange={(v) =>
+          update(
+            () => s.setKeepLibraryOrganized(v),
+            (c) => ({ ...c, library: { ...c.library, keep_library_organized: v } })
+          )
+        }
+      />
     </div>
   );
 }

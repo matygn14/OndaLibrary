@@ -109,7 +109,9 @@ pub fn run() {
             commands::settings::set_next_downbeat_hotkey,
             commands::settings::export_library_xml,
             commands::settings::set_library_xml_path,
-            commands::settings::pick_library_xml_path,
+            commands::settings::pick_library_xml_folder,
+            commands::settings::set_copy_to_library,
+            commands::settings::set_keep_library_organized,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

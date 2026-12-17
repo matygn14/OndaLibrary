@@ -2,7 +2,7 @@ use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-use crate::utils::constants::{DEFAULT_BUFFER_SIZE, DEFAULT_SAMPLE_RATE};
+use crate::utils::constants::{DEFAULT_BUFFER_SIZE, DEFAULT_SAMPLE_RATE, default_library_xml_path};
 use crate::utils::error::AppError;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -33,6 +33,20 @@ pub struct LibraryConfig {
     /// Output path for the iTunes-style OndaLibrary.xml export (None = not set)
     #[serde(default)]
     pub library_xml_path: Option<String>,
+    /// Copy added files into the library folder
+    #[serde(default = "default_copy_to_library")]
+    pub copy_to_library: bool,
+    /// Keep the library folder organized
+    #[serde(default = "default_keep_library_organized")]
+    pub keep_library_organized: bool,
+}
+
+fn default_copy_to_library() -> bool {
+    true
+}
+
+fn default_keep_library_organized() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -78,7 +92,9 @@ impl Default for AppConfig {
             library: LibraryConfig {
                 watch_folders: vec![],
                 auto_analyze_on_import: true,
-                library_xml_path: None,
+                library_xml_path: default_library_xml_path(),
+                copy_to_library: default_copy_to_library(),
+                keep_library_organized: default_keep_library_organized(),
             },
             analysis: AnalysisConfig {
                 thread_count: num_cpus::get(),

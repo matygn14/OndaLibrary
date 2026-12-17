@@ -12,6 +12,8 @@ export interface LibrarySettings {
   watch_folders: string[];
   auto_analyze_on_import: boolean;
   library_xml_path: string | null;
+  copy_to_library: boolean;
+  keep_library_organized: boolean;
 }
 
 export interface AnalysisSettings {

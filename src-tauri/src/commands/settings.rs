@@ -281,16 +281,31 @@ pub fn set_library_xml_path(path: String, config: State<'_, AppConfig>) -> AppRe
     })
 }
 
-/// Open a native file dialog to select the OndaLibrary.xml output path.
-/// Returns the selected path (without saving it to config).
+/// Set whether to copy added files into the library folder
 #[tauri::command]
-pub async fn pick_library_xml_path(app: tauri::AppHandle) -> AppResult<Option<String>> {
+pub fn set_copy_to_library(enabled: bool, config: State<'_, AppConfig>) -> AppResult<()> {
+    update_config(&config, |cfg| {
+        cfg.library.copy_to_library = enabled;
+    })
+}
+
+/// Set whether to keep the library folder organized
+#[tauri::command]
+pub fn set_keep_library_organized(enabled: bool, config: State<'_, AppConfig>) -> AppResult<()> {
+    update_config(&config, |cfg| {
+        cfg.library.keep_library_organized = enabled;
+    })
+}
+
+/// Open a native directory dialog to select the folder where OndaLibrary.xml will be created.
+/// Returns the selected folder path (without saving it to config).
+#[tauri::command]
+pub async fn pick_library_xml_folder(app: tauri::AppHandle) -> AppResult<Option<String>> {
     let path = app
         .dialog()
         .file()
-        .add_filter("XML Files", &["xml"])
-        .set_title("Seleccionar ubicación para OndaLibrary.xml")
-        .blocking_pick_file();
+        .set_title("Seleccionar carpeta para OndaLibrary.xml")
+        .blocking_pick_folder();
 
     Ok(path.map(|p| p.to_string()))
 }

@@ -117,9 +117,17 @@ export async function exportLibraryXml(): Promise<string> {
   return invoke<string>('export_library_xml');
 }
 
-export async function pickLibraryXmlPath(): Promise<string | null> {
-  // Returns the selected path, or null if cancelled.
-  return invoke<string | null>('pick_library_xml_path');
+export async function pickLibraryXmlFolder(): Promise<string | null> {
+  // Returns the selected folder path, or null if cancelled.
+  return invoke<string | null>('pick_library_xml_folder');
+}
+
+export async function setCopyToLibrary(enabled: boolean): Promise<void> {
+  return invoke('set_copy_to_library', { enabled });
+}
+
+export async function setKeepLibraryOrganized(enabled: boolean): Promise<void> {
+  return invoke('set_keep_library_organized', { enabled });
 }
 
 // ===== Audio Device Commands =====
