@@ -261,9 +261,6 @@ export default function Player({ trackId }: PlayerProps) {
           >
             CUE
           </button>
-          <button className="player-btn" disabled>
-            ⏹
-          </button>
         </div>
 
         {/* Vertical divider */}
