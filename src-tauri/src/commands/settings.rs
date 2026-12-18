@@ -309,3 +309,16 @@ pub async fn pick_library_xml_folder(app: tauri::AppHandle) -> AppResult<Option<
 
     Ok(path.map(|p| p.to_string()))
 }
+
+/// Open a native directory dialog to select a music folder to import into the library.
+/// Returns the selected folder path.
+#[tauri::command]
+pub async fn pick_import_folder(app: tauri::AppHandle) -> AppResult<Option<String>> {
+    let path = app
+        .dialog()
+        .file()
+        .set_title("Seleccionar carpeta para importar")
+        .blocking_pick_folder();
+
+    Ok(path.map(|p| p.to_string()))
+}

@@ -1,4 +1,264 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import type { Track } from "../types/track";
+import { listTracks, importFolder, pickImportFolder } from "../api/library";
+
+// ===== Column registry =====
+
+interface ColumnDef {
+  key: string;
+  label: string;
+  /** CSS grid column track, e.g. "1.5fr" or "90px" */
+  width: string;
+  defaultVisible: boolean;
+  render: (t: Track) => ReactNode;
+}
+
+const basename = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
+const dirname = (p: string) => {
+  const idx = Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\"));
+  return idx > 0 ? p.slice(0, idx) : p;
+};
+
+function formatDuration(ms: number) {
+  const s = Math.floor(ms / 1000);
+  const m = Math.floor(s / 60);
+  return `${m}:${String(s % 60).padStart(2, "0")}`;
+}
+
+function formatSize(bytes: number | null) {
+  if (bytes == null) return "";
+  const units = ["B", "KB", "MB", "GB"];
+  let i = 0;
+  let v = bytes;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v >= 100 ? v.toFixed(0) : v.toFixed(1)} ${units[i]}`;
+}
+
+function formatDate(v: string | number | null) {
+  if (v == null || v === "") return "";
+  const d =
+    typeof v === "number" ? new Date(v * 1000) : new Date(v);
+  return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleDateString("es", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+function fileType(p: string) {
+  const i = p.lastIndexOf(".");
+  return i > -1 ? p.slice(i + 1).toUpperCase() : "";
+}
+
+const COLUMNS: ColumnDef[] = [
+  { key: "title", label: "Título", width: "1.8fr", defaultVisible: true, render: (t) => t.title ?? "" },
+  { key: "artist", label: "Artista", width: "1.4fr", defaultVisible: true, render: (t) => t.artist ?? "" },
+  { key: "album", label: "Álbum", width: "1.4fr", defaultVisible: true, render: (t) => t.album ?? "" },
+  { key: "genre", label: "Género", width: "1fr", defaultVisible: true, render: (t) => t.genre ?? "" },
+  { key: "bpm", label: "BPM", width: "0.5fr", defaultVisible: true, render: (t) => (t.bpm != null ? String(t.bpm) : "") },
+  { key: "key", label: "Tonalidad", width: "0.6fr", defaultVisible: true, render: (t) => t.key ?? "" },
+  { key: "duration", label: "Tiempo", width: "0.6fr", defaultVisible: true, render: (t) => formatDuration(t.duration_ms) },
+  { key: "comment", label: "Comentario", width: "1.2fr", defaultVisible: false, render: (t) => t.comment ?? "" },
+  { key: "composer", label: "Compositor", width: "1fr", defaultVisible: false, render: (t) => t.composer ?? "" },
+  { key: "year", label: "Año", width: "0.5fr", defaultVisible: false, render: (t) => (t.year != null ? String(t.year) : "") },
+  { key: "label", label: "Sello", width: "1fr", defaultVisible: false, render: (t) => t.label ?? "" },
+  { key: "disc_number", label: "Núm. de disco", width: "0.7fr", defaultVisible: false, render: (t) => (t.disc_number != null ? String(t.disc_number) : "") },
+  { key: "album_artist", label: "Artista del álbum", width: "1.2fr", defaultVisible: false, render: (t) => t.album_artist ?? "" },
+  { key: "track_number", label: "Núm. de pista", width: "0.7fr", defaultVisible: false, render: (t) => (t.track_number != null ? String(t.track_number) : "") },
+  { key: "remixer", label: "Remezclador", width: "1fr", defaultVisible: false, render: (t) => t.remixer ?? "" },
+  { key: "original_artist", label: "Artista original", width: "1.2fr", defaultVisible: false, render: (t) => t.original_artist ?? "" },
+  { key: "release_date", label: "Fecha de salida", width: "0.9fr", defaultVisible: false, render: (t) => (t.release_date ? formatDate(t.release_date) : "") },
+  { key: "sample_rate", label: "Frecuencia de muestreo", width: "1fr", defaultVisible: false, render: (t) => (t.sample_rate != null ? `${t.sample_rate / 1000} kHz` : "") },
+  { key: "bitrate", label: "Velocidad de bits", width: "0.9fr", defaultVisible: false, render: (t) => (t.bitrate != null ? `${t.bitrate} kbps` : "") },
+  { key: "file_size", label: "Tamaño", width: "0.7fr", defaultVisible: false, render: (t) => formatSize(t.file_size) },
+  { key: "file_type", label: "Tipo de archivo", width: "0.8fr", defaultVisible: false, render: (t) => fileType(t.path) },
+  { key: "filename", label: "Nombre de archivo", width: "1.6fr", defaultVisible: false, render: (t) => basename(t.path) },
+  { key: "location", label: "Ubicación", width: "1.6fr", defaultVisible: false, render: (t) => dirname(t.path) },
+  { key: "date_added", label: "Fecha añadida", width: "0.9fr", defaultVisible: true, render: (t) => formatDate(t.date_added) },
+  { key: "created_date", label: "Fecha creada", width: "0.9fr", defaultVisible: false, render: (t) => formatDate(t.created_date) },
+];
+
+const DEFAULT_VISIBLE = COLUMNS.filter((c) => c.defaultVisible).map((c) => c.key);
+const LS_KEY = "ondalibrary.visibleColumns";
+
+function loadVisible(): string[] {
+  try {
+    const raw = localStorage.getItem(LS_KEY);
+    if (!raw) return DEFAULT_VISIBLE;
+    const stored: unknown = JSON.parse(raw);
+    if (!Array.isArray(stored)) return DEFAULT_VISIBLE;
+    // Keep only known keys, in registry order
+    return COLUMNS.filter((c) => stored.includes(c.key)).map((c) => c.key);
+  } catch {
+    return DEFAULT_VISIBLE;
+  }
+}
+
+// ===== Column picker menu (right-click on header) =====
+
+interface MenuState {
+  x: number;
+  y: number;
+}
+
+function ColumnMenu({
+  x,
+  y,
+  visible,
+  onToggle,
+  onClose,
+}: {
+  x: number;
+  y: number;
+  visible: string[];
+  onToggle: (key: string) => void;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    // Clamp into the viewport
+    const r = el.getBoundingClientRect();
+    if (r.right > window.innerWidth - 8) {
+      el.style.left = `${Math.max(8, window.innerWidth - r.width - 8)}px`;
+    }
+    if (r.bottom > window.innerHeight - 8) {
+      el.style.top = `${Math.max(8, window.innerHeight - r.height - 8)}px`;
+    }
+  }, []);
+
+  // Two-column layout like iTunes/Rekordbox, but a single-column list is
+  // simpler and readable; split into two halves for compactness.
+  const left = COLUMNS.slice(0, Math.ceil(COLUMNS.length / 2));
+  const right = COLUMNS.slice(Math.ceil(COLUMNS.length / 2));
+
+  const renderItem = (c: ColumnDef) => (
+    <label key={c.key} className="colmenu-item">
+      <input
+        type="checkbox"
+        checked={visible.includes(c.key)}
+        onChange={() => onToggle(c.key)}
+      />
+      <span>{c.label}</span>
+    </label>
+  );
+
+  return (
+    <div
+      ref={ref}
+      className="colmenu"
+      role="menu"
+      style={{ left: x, top: y }}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <div className="colmenu-col">{left.map(renderItem)}</div>
+      <div className="colmenu-col">{right.map(renderItem)}</div>
+    </div>
+  );
+}
+
+// ===== Main component =====
+
+const PAGE_SIZE = 500;
+
 export default function Library() {
+  const [tracks, setTracks] = useState<Track[]>([]);
+  const [total, setTotal] = useState(0);
+  const [query, setQuery] = useState("");
+  const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [visible, setVisible] = useState<string[]>(loadVisible);
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  const loadedCountRef = useRef(0);
+
+  useEffect(() => {
+    loadedCountRef.current = tracks.length;
+  }, [tracks.length]);
+
+  const refresh = useCallback(async (q = "", append = false) => {
+    setLoading(true);
+    try {
+      const filter = q ? { query: q } : {};
+      const offset = append ? loadedCountRef.current : 0;
+      const res = await listTracks(filter, { offset, limit: PAGE_SIZE });
+      setTotal(res.total);
+      setTracks((prev) => (append ? [...prev, ...res.items] : res.items));
+      if (!append) setSearch(q);
+    } catch (e) {
+      console.error("listTracks failed:", e);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  // Persist column visibility
+  useEffect(() => {
+    try {
+      localStorage.setItem(LS_KEY, JSON.stringify(visible));
+    } catch {
+      // localStorage unavailable — ignore
+    }
+  }, [visible]);
+
+  const onToggleColumn = useCallback((key: string) => {
+    setVisible((v) => (v.includes(key) ? v.filter((k) => k !== key) : v));
+  }, []);
+
+  const openMenu = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    setMenu({ x: e.clientX, y: e.clientY });
+  }, []);
+
+  // Close menu on click elsewhere
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    window.addEventListener("click", close, { once: true });
+    return () => window.removeEventListener("click", close);
+  }, [menu]);
+
+  const handleImport = useCallback(async () => {
+    try {
+      const path = await pickImportFolder();
+      if (!path) return;
+      setImporting(true);
+      await importFolder(path);
+      await refresh(search, false);
+    } catch (e) {
+      console.error("import failed:", e);
+    } finally {
+      setImporting(false);
+    }
+  }, [search, refresh]);
+
+  const visibleCols = useMemo(
+    () => COLUMNS.filter((c) => visible.includes(c.key)),
+    [visible]
+  );
+  const gridTemplate = useMemo(
+    () => visibleCols.map((c) => c.width).join(" "),
+    [visibleCols]
+  );
+
   return (
     <section className="library">
       <div className="library-toolbar">
@@ -7,23 +267,77 @@ export default function Library() {
           type="search"
           placeholder="Buscar…"
           aria-label="Buscar"
-        />
-        <button className="library-btn">Importar carpeta…</button>
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") void refresh(query);
+          }}
+        />        <button
+          className="library-btn"
+          onClick={() => void handleImport()}
+          disabled={importing}
+        >
+          {importing ? "Importando…" : "Importar carpeta…"}
+        </button>
       </div>
 
       <div className="library-table">
-        <div className="library-header">
-          <span>Título</span>
-          <span>Artista</span>
-          <span>Álbum</span>
-          <span>BPM</span>
-          <span>Key</span>
-          <span>Duración</span>
+        <div
+          className="library-header"
+          style={{ gridTemplateColumns: gridTemplate }}
+          onContextMenu={openMenu}
+          title="Click derecho para mostrar/ocultar columnas"
+        >
+          {visibleCols.map((c) => (
+            <span key={c.key}>{c.label}</span>
+          ))}
         </div>
-        <div className="library-empty">
-          La biblioteca está vacía. Importá una carpeta para empezar.
-        </div>
+
+        {loading && tracks.length === 0 ? (
+          <div className="library-empty">Cargando…</div>
+        ) : tracks.length === 0 ? (
+          <div className="library-empty">
+            {total === 0
+              ? "La biblioteca está vacía. Importá una carpeta para empezar."
+              : "Sin resultados para la búsqueda."}
+          </div>
+        ) : (
+          <div className="library-rows">
+            {tracks.map((t) => (
+              <div
+                key={t.id}
+                className="library-row"
+                style={{ gridTemplateColumns: gridTemplate }}
+              >
+                {visibleCols.map((c) => (
+                  <span key={c.key} className="library-cell">
+                    {c.render(t)}
+                  </span>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {total > tracks.length && (
+          <button
+            className="library-btn library-loadmore"
+            onClick={() => void refresh(search, true)}
+          >
+            Cargar más ({total - tracks.length} restantes)
+          </button>
+        )}
       </div>
+
+      {menu && (
+        <ColumnMenu
+          x={menu.x}
+          y={menu.y}
+          visible={visible}
+          onToggle={onToggleColumn}
+          onClose={() => setMenu(null)}
+        />
+      )}
     </section>
   );
 }

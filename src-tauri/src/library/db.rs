@@ -14,6 +14,8 @@ pub fn run_migrations(conn: &mut Connection) -> AppResult<()> {
         M::up(include_str!("migrations/003_fts.sql")),
         // Migration 4: Export jobs table
         M::up(include_str!("migrations/004_export_jobs.sql")),
+        // Migration 5: Extended track metadata columns
+        M::up(include_str!("migrations/005_track_metadata.sql")),
     ]);
 
     migrations

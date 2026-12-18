@@ -113,18 +113,12 @@ impl Scanner {
         }
 
         // Extract metadata from tags
-        let (
-            title,
-            artist,
-            album,
-            genre,
-            duration_ms,
-            sample_rate,
-            channels,
-            bitrate,
-            track_number,
-            _disc_number,
-        ) = extract_metadata(path).await?;
+        let meta = extract_metadata(path).await?;
+        let title = meta.title.clone();
+        let artist = meta.artist.clone();
+        let album = meta.album.clone();
+        let genre = meta.genre.clone();
+        let track_number = meta.track_number.unwrap_or(0) as u32;
 
         // Verify it's a valid audio file by attempting to decode header
         let _ = decode_file(path, 44100)
@@ -155,10 +149,22 @@ impl Scanner {
             artist,
             album,
             genre,
-            duration_ms,
-            sample_rate,
-            channels,
-            bitrate,
+            duration_ms: meta.duration_ms,
+            sample_rate: meta.sample_rate,
+            channels: meta.channels,
+            bitrate: meta.bitrate,
+            comment: meta.comment,
+            composer: meta.composer,
+            year: meta.year,
+            label: meta.label,
+            track_number: meta.track_number,
+            disc_number: meta.disc_number,
+            album_artist: meta.album_artist,
+            remixer: meta.remixer,
+            original_artist: meta.original_artist,
+            release_date: meta.release_date,
+            file_size: meta.file_size,
+            created_date: meta.created_date,
         }))
     }
 
@@ -282,20 +288,7 @@ fn compute_file_hash(path: &Path) -> AppResult<String> {
 }
 
 /// Extract metadata from audio file using lofty
-async fn extract_metadata(
-    path: &Path,
-) -> AppResult<(
-    Option<String>, // title
-    Option<String>, // artist
-    Option<String>, // album
-    Option<String>, // genre
-    u64,            // duration_ms
-    u32,            // sample_rate
-    u16,            // channels
-    u32,            // bitrate
-    u32,            // track_number (0 if unknown)
-    Option<u32>,    // disc_number (None if unknown)
-)> {
+async fn extract_metadata(path: &Path) -> AppResult<TaggedMetadata> {
     let tagged_file =
         read_from_path(path, true).map_err(|e| LibraryError::MetadataError(e.to_string()))?;
 
@@ -309,12 +302,12 @@ async fn extract_metadata(
         .primary_tag()
         .or_else(|| tagged_file.first_tag());
 
-    let (title, artist, album, genre) = if let Some(tag) = tag {
+    let (title, artist, album, genre) = if let Some(t) = tag.as_ref() {
         (
-            tag.title().map(String::from),
-            tag.artist().map(String::from),
-            tag.album().map(String::from),
-            tag.genre().map(String::from),
+            t.title().map(String::from),
+            t.artist().map(String::from),
+            t.album().map(String::from),
+            t.genre().map(String::from),
         )
     } else {
         (None, None, None, None)
@@ -323,18 +316,37 @@ async fn extract_metadata(
     // Fallback: use filename as title if no tag
     let title = title.or_else(|| path.file_stem().and_then(|s| s.to_str()).map(String::from));
 
-    // Extract track number and disc number using lofty ItemKey
-    let track_number = tag
-        .as_ref()
-        .and_then(|t| t.get_string(&ItemKey::TrackNumber))
-        .and_then(|s| s.parse::<u32>().ok())
-        .unwrap_or(0);
-    let disc_number = tag
-        .as_ref()
-        .and_then(|t| t.get_string(&ItemKey::DiscNumber))
-        .and_then(|s| s.parse::<u32>().ok());
+    // Extended string tags (present only if the file has them)
+    let get_str = |key: &ItemKey| {
+        tag.as_ref()
+            .and_then(|t| t.get_string(key).map(String::from))
+    };
+    let comment = get_str(&ItemKey::Comment);
+    let composer = get_str(&ItemKey::Composer);
+    let label = get_str(&ItemKey::Label);
+    let album_artist = get_str(&ItemKey::AlbumArtist);
+    let remixer = get_str(&ItemKey::Remixer);
+    let original_artist = get_str(&ItemKey::OriginalArtist);
+    let release_date = get_str(&ItemKey::OriginalReleaseDate);
+    let year = get_str(&ItemKey::Year).and_then(|s| s.trim().parse::<i32>().ok());
 
-    Ok((
+    // Numeric tags: values may look like "3/12" (track/disc), take the part before '/'
+    let get_num = |key: &ItemKey| -> Option<i32> {
+        get_str(key).and_then(|s| s.split('/').next()?.trim().parse::<i32>().ok())
+    };
+    let track_number = get_num(&ItemKey::TrackNumber);
+    let disc_number = get_num(&ItemKey::DiscNumber);
+
+    // Filesystem metadata: size and creation date (epoch seconds)
+    let file_meta = std::fs::metadata(path)?;
+    let file_size = Some(file_meta.len() as i64);
+    let created_date = file_meta
+        .created()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs() as i64);
+
+    Ok(TaggedMetadata {
         title,
         artist,
         album,
@@ -343,9 +355,44 @@ async fn extract_metadata(
         sample_rate,
         channels,
         bitrate,
+        comment,
+        composer,
+        year,
+        label,
         track_number,
         disc_number,
-    ))
+        album_artist,
+        remixer,
+        original_artist,
+        release_date,
+        file_size,
+        created_date,
+    })
+}
+
+/// All metadata extracted from an audio file (tags + audio properties + filesystem)
+#[derive(Debug, Clone, Default)]
+struct TaggedMetadata {
+    title: Option<String>,
+    artist: Option<String>,
+    album: Option<String>,
+    genre: Option<String>,
+    duration_ms: u64,
+    sample_rate: u32,
+    channels: u16,
+    bitrate: u32,
+    comment: Option<String>,
+    composer: Option<String>,
+    year: Option<i32>,
+    label: Option<String>,
+    track_number: Option<i32>,
+    disc_number: Option<i32>,
+    album_artist: Option<String>,
+    remixer: Option<String>,
+    original_artist: Option<String>,
+    release_date: Option<String>,
+    file_size: Option<i64>,
+    created_date: Option<i64>,
 }
 
 /// Handle filesystem watch events
@@ -390,18 +437,7 @@ async fn process_single_file(repo: &TrackRepository, path: &Path) -> AppResult<O
         return Ok(None);
     }
 
-    let (
-        title,
-        artist,
-        album,
-        genre,
-        duration_ms,
-        sample_rate,
-        channels,
-        bitrate,
-        _track_number,
-        _disc_number,
-    ) = extract_metadata(path).await?;
+    let meta = extract_metadata(path).await?;
 
     let _ = decode_file(path, 44100)
         .map_err(|_| LibraryError::InvalidAudioFile(path.display().to_string()))?;
@@ -409,13 +445,25 @@ async fn process_single_file(repo: &TrackRepository, path: &Path) -> AppResult<O
     Ok(Some(NewTrack {
         path: path.to_path_buf(),
         hash,
-        title,
-        artist,
-        album,
-        genre,
-        duration_ms,
-        sample_rate,
-        channels,
-        bitrate,
+        title: meta.title,
+        artist: meta.artist,
+        album: meta.album,
+        genre: meta.genre,
+        duration_ms: meta.duration_ms,
+        sample_rate: meta.sample_rate,
+        channels: meta.channels,
+        bitrate: meta.bitrate,
+        comment: meta.comment,
+        composer: meta.composer,
+        year: meta.year,
+        label: meta.label,
+        track_number: meta.track_number,
+        disc_number: meta.disc_number,
+        album_artist: meta.album_artist,
+        remixer: meta.remixer,
+        original_artist: meta.original_artist,
+        release_date: meta.release_date,
+        file_size: meta.file_size,
+        created_date: meta.created_date,
     }))
 }

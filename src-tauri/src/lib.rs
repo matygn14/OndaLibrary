@@ -110,6 +110,7 @@ pub fn run() {
             commands::settings::export_library_xml,
             commands::settings::set_library_xml_path,
             commands::settings::pick_library_xml_folder,
+            commands::settings::pick_import_folder,
             commands::settings::set_copy_to_library,
             commands::settings::set_keep_library_organized,
         ])

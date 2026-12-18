@@ -14,6 +14,19 @@ export interface Track {
   bitrate: number | null;
   date_added: string;
   date_modified: string;
+  // Extended metadata read from file tags at import (null if absent)
+  comment: string | null;
+  composer: string | null;
+  year: number | null;
+  label: string | null;
+  track_number: number | null;
+  disc_number: number | null;
+  album_artist: string | null;
+  remixer: string | null;
+  original_artist: string | null;
+  release_date: string | null;
+  file_size: number | null;
+  created_date: number | null;
 }
 
 export interface BeatGridBeat {

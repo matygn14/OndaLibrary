@@ -18,6 +18,19 @@ pub struct Track {
     pub sample_rate: Option<i32>,
     pub channels: Option<i32>,
     pub bitrate: Option<i32>,
+    // Extended metadata read from file tags at import (null if the tag is absent)
+    pub comment: Option<String>,
+    pub composer: Option<String>,
+    pub year: Option<i32>,
+    pub label: Option<String>,
+    pub track_number: Option<i32>,
+    pub disc_number: Option<i32>,
+    pub album_artist: Option<String>,
+    pub remixer: Option<String>,
+    pub original_artist: Option<String>,
+    pub release_date: Option<String>,
+    pub file_size: Option<i64>,
+    pub created_date: Option<i64>, // file creation time, unix epoch seconds
     pub date_added: DateTime<Utc>,
     pub date_modified: DateTime<Utc>,
 }
@@ -132,6 +145,18 @@ pub struct NewTrack {
     pub sample_rate: u32,
     pub channels: u16,
     pub bitrate: u32,
+    pub comment: Option<String>,
+    pub composer: Option<String>,
+    pub year: Option<i32>,
+    pub label: Option<String>,
+    pub track_number: Option<i32>,
+    pub disc_number: Option<i32>,
+    pub album_artist: Option<String>,
+    pub remixer: Option<String>,
+    pub original_artist: Option<String>,
+    pub release_date: Option<String>,
+    pub file_size: Option<i64>,
+    pub created_date: Option<i64>,
 }
 
 /// Progress reported during folder import

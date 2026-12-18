@@ -7,6 +7,22 @@ use chrono::{TimeZone, Utc};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use std::sync::{Arc, Mutex};
 
+/// Columns shared by every SELECT that builds a [Track] (order matters:
+/// positional reads in `row_to_track`).
+const TRACK_COLUMNS: &str = "id, path, hash, title, artist, album, genre, bpm, key, duration_ms, \
+     sample_rate, channels, date_added, date_modified, bitrate, comment, composer, year, label, \
+     track_number, disc_number, album_artist, remixer, original_artist, release_date, file_size, \
+     created_date";
+
+/// Same column list with a `t.` alias prefix (for joined SELECTs).
+fn track_columns_t() -> String {
+    TRACK_COLUMNS
+        .split(',')
+        .map(|c| format!("t.{}", c.trim()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// Row to Track conversion
 fn row_to_track(row: &Row) -> rusqlite::Result<Track> {
     let date_added_ts: i64 = row.get(12)?;
@@ -25,6 +41,18 @@ fn row_to_track(row: &Row) -> rusqlite::Result<Track> {
         sample_rate: row.get(10)?,
         channels: row.get(11)?,
         bitrate: row.get(14)?,
+        comment: row.get(15)?,
+        composer: row.get(16)?,
+        year: row.get(17)?,
+        label: row.get(18)?,
+        track_number: row.get(19)?,
+        disc_number: row.get(20)?,
+        album_artist: row.get(21)?,
+        remixer: row.get(22)?,
+        original_artist: row.get(23)?,
+        release_date: row.get(24)?,
+        file_size: row.get(25)?,
+        created_date: row.get(26)?,
         date_added: Utc
             .timestamp_millis_opt(date_added_ts)
             .single()
@@ -113,9 +141,8 @@ impl TrackRepository {
 
         // Get paged results
         let sql = format!(
-            "SELECT id, path, hash, title, artist, album, genre, bpm, key, duration_ms, sample_rate, channels, date_added, date_modified, bitrate
-             FROM tracks {} ORDER BY date_added DESC LIMIT ? OFFSET ?",
-            where_clause
+            "SELECT {} FROM tracks {} ORDER BY date_added DESC LIMIT ? OFFSET ?",
+            TRACK_COLUMNS, where_clause
         );
 
         let mut stmt = conn.prepare(&sql)?;
@@ -141,10 +168,8 @@ impl TrackRepository {
     /// Get all tracks in the library (no filtering or pagination)
     pub fn list_all(&self) -> AppResult<Vec<Track>> {
         let conn = self.pool.lock().unwrap();
-        let mut stmt = conn.prepare(
-            "SELECT id, path, hash, title, artist, album, genre, bpm, key, duration_ms, sample_rate, channels, date_added, date_modified, bitrate
-             FROM tracks ORDER BY id",
-        )?;
+        let sql = format!("SELECT {} FROM tracks ORDER BY id", TRACK_COLUMNS);
+        let mut stmt = conn.prepare(&sql)?;
         let tracks = stmt
             .query_map([], row_to_track)?
             .collect::<Result<Vec<_>, _>>()?;
@@ -154,11 +179,8 @@ impl TrackRepository {
     /// Get a single track by ID
     pub fn get(&self, id: i64) -> AppResult<Option<Track>> {
         let conn = self.pool.lock().unwrap();
-        let track = conn.query_row(
-            "SELECT id, path, hash, title, artist, album, genre, bpm, key, duration_ms, sample_rate, channels, date_added, date_modified, bitrate FROM tracks WHERE id = ?",
-            params![id],
-            row_to_track,
-        ).optional()?;
+        let sql = format!("SELECT {} FROM tracks WHERE id = ?", TRACK_COLUMNS);
+        let track = conn.query_row(&sql, params![id], row_to_track).optional()?;
         Ok(track)
     }
 
@@ -197,11 +219,35 @@ impl TrackRepository {
         let conn = self.pool.lock().unwrap();
         let now = Utc::now().timestamp_millis();
         conn.execute(
-            "INSERT INTO tracks (path, hash, title, artist, album, genre, duration_ms, sample_rate, channels, bitrate, date_added, date_modified)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO tracks (path, hash, title, artist, album, genre, duration_ms, sample_rate, channels, bitrate,
+                date_added, date_modified, comment, composer, year, label, track_number, disc_number,
+                album_artist, remixer, original_artist, release_date, file_size, created_date)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             params![
-                track.path.display().to_string(), track.hash, track.title, track.artist, track.album, track.genre,
-                track.duration_ms, track.sample_rate, track.channels, track.bitrate, now, now
+                track.path.display().to_string(),
+                track.hash,
+                track.title,
+                track.artist,
+                track.album,
+                track.genre,
+                track.duration_ms,
+                track.sample_rate,
+                track.channels,
+                track.bitrate,
+                now,
+                now,
+                track.comment,
+                track.composer,
+                track.year,
+                track.label,
+                track.track_number,
+                track.disc_number,
+                track.album_artist,
+                track.remixer,
+                track.original_artist,
+                track.release_date,
+                track.file_size,
+                track.created_date
             ],
         )?;
         Ok(conn.last_insert_rowid())
@@ -212,8 +258,30 @@ impl TrackRepository {
         let conn = self.pool.lock().unwrap();
         let now = Utc::now().timestamp_millis();
         conn.execute(
-            "UPDATE tracks SET title = ?, artist = ?, album = ?, genre = ?, bpm = ?, key = ?, date_modified = ? WHERE id = ?",
-            params![track.title, track.artist, track.album, track.genre, track.bpm, track.key, now, track.id],
+            "UPDATE tracks SET title = ?, artist = ?, album = ?, genre = ?, bpm = ?, key = ?,
+                comment = ?, composer = ?, year = ?, label = ?, track_number = ?, disc_number = ?,
+                album_artist = ?, remixer = ?, original_artist = ?, release_date = ?, date_modified = ?
+             WHERE id = ?",
+            params![
+                track.title,
+                track.artist,
+                track.album,
+                track.genre,
+                track.bpm,
+                track.key,
+                track.comment,
+                track.composer,
+                track.year,
+                track.label,
+                track.track_number,
+                track.disc_number,
+                track.album_artist,
+                track.remixer,
+                track.original_artist,
+                track.release_date,
+                now,
+                track.id
+            ],
         )?;
         Ok(())
     }
@@ -313,17 +381,18 @@ impl TrackRepository {
         )?;
 
         // Get paged results
-        let sql = "
-            SELECT t.id, t.path, t.hash, t.title, t.artist, t.album, t.genre, t.bpm, t.key,
-                   t.duration_ms, t.sample_rate, t.channels, t.date_added, t.date_modified, t.bitrate
+        let sql = format!(
+            "SELECT {}
             FROM tracks t
             JOIN tracks_fts f ON t.id = f.rowid
             WHERE f MATCH ?
             ORDER BY t.date_added DESC
             LIMIT ? OFFSET ?
-        ";
+        ",
+            track_columns_t()
+        );
 
-        let mut stmt = conn.prepare(sql)?;
+        let mut stmt = conn.prepare(&sql)?;
         let tracks = stmt
             .query_map(params![fts_query, page.limit, page.offset], row_to_track)?
             .collect::<Result<Vec<_>, _>>()?;
@@ -463,17 +532,19 @@ impl PlaylistRepository {
             |row| row.get(0),
         )?;
 
-        let sql = "
-            SELECT t.id, t.path, t.hash, t.title, t.artist, t.album, t.genre, t.bpm, t.key,
-                   t.duration_ms, t.sample_rate, t.channels, t.date_added, t.date_modified, t.bitrate
+        let sql = format!(
+            "
+            SELECT {}
             FROM tracks t
             JOIN playlist_tracks pt ON t.id = pt.track_id
             WHERE pt.playlist_id = ?
             ORDER BY pt.order_index
             LIMIT ? OFFSET ?
-        ";
+        ",
+            track_columns_t()
+        );
 
-        let mut stmt = conn.prepare(sql)?;
+        let mut stmt = conn.prepare(&sql)?;
         let tracks = stmt
             .query_map(params![playlist_id, page.limit, page.offset], row_to_track)?
             .collect::<Result<Vec<_>, _>>()?;

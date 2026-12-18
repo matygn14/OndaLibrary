@@ -104,3 +104,8 @@ export async function searchTracks(
 ): Promise<PagedResult<Track>> {
   return invoke('search_tracks', { query, page });
 }
+
+/** Open a native folder picker; returns the chosen path or null if cancelled. */
+export function pickImportFolder(): Promise<string | null> {
+  return invoke('pick_import_folder');
+}

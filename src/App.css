@@ -476,7 +476,6 @@ body {
 
 .library-header {
   display: grid;
-  grid-template-columns: 2fr 1.5fr 1.5fr 0.6fr 0.6fr 0.8fr;
   padding: 8px 14px;
   font-weight: 600;
   color: var(--text-dim);
@@ -487,12 +486,77 @@ body {
   position: sticky;
   top: 0;
   border-bottom: 1px solid var(--border);
+  min-width: min-content;
+  cursor: default;
+  user-select: none;
+}
+
+.library-row {
+  display: grid;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--text);
+  align-items: center;
+  min-width: min-content;
+}
+
+.library-row:hover {
+  background: var(--bg-2);
+}
+
+.library-cell {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.library-loadmore {
+  display: block;
+  margin: 12px auto;
 }
 
 .library-empty {
   padding: 40px 14px;
   color: var(--text-dim);
   text-align: center;
+}
+
+/* ---- Column picker menu (right-click on header) ---- */
+.colmenu {
+  position: fixed;
+  z-index: 100;
+  display: flex;
+  gap: 24px;
+  background: var(--bg-3);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  padding: 12px 16px;
+  max-height: 70vh;
+  overflow: auto;
+}
+
+.colmenu-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 200px;
+}
+
+.colmenu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.colmenu-item input {
+  accent-color: var(--accent);
+  cursor: pointer;
 }
 
 /* ---- Status bar ---- */
