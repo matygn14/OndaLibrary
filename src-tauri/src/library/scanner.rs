@@ -1,4 +1,4 @@
-use crate::audio::decoder::decode_file;
+use crate::audio::utils::verify_audio_file;
 use crate::library::repository::TrackRepository;
 use crate::library::types::{ImportProgress, ImportResult, NewTrack};
 use crate::utils::error::{AppResult, LibraryError};
@@ -130,10 +130,11 @@ impl Scanner {
         let genre = meta.genre.clone();
         let track_number = meta.track_number.unwrap_or(0) as u32;
 
-        // Verify it's a valid audio file by attempting to decode header
-        let decoded = decode_file(path, 44100)
+        // Verify it's a valid audio file by reading header only (no full decode)
+        verify_audio_file(path)
             .map_err(|_| LibraryError::InvalidAudioFile(path.display().to_string()))?;
-        let bit_depth = decoded.bit_depth;
+        // Bit depth not available from header-only probe; will be filled during full analysis if needed
+        let bit_depth: Option<i32> = None;
 
         // Optionally copy file to library folder
         let dest_path = if self.copy_to_library && self.library_base_path.is_some() {
@@ -490,9 +491,11 @@ async fn process_single_file(repo: &TrackRepository, path: &Path) -> AppResult<O
 
     let meta = extract_metadata(path).await?;
 
-    let decoded = decode_file(path, 44100)
+    // Verify it's a valid audio file by reading header only (no full decode)
+    verify_audio_file(path)
         .map_err(|_| LibraryError::InvalidAudioFile(path.display().to_string()))?;
-    let bit_depth = decoded.bit_depth;
+    // Bit depth not available from header-only probe
+    let bit_depth: Option<i32> = None;
 
     Ok(Some(NewTrack {
         path: path.to_path_buf(),

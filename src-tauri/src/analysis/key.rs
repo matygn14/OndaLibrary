@@ -2,7 +2,7 @@
 
 use crate::analysis::types::{AnalysisHandle, AnalysisStage};
 use crate::audio::decoder::decode_file;
-use crate::audio::types::DecodedTrack;
+use crate::audio::utils::{convert_to_mono, resample_audio};
 use crate::utils::error::{AppError, AppResult};
 
 /// Key detection configuration
@@ -128,7 +128,7 @@ pub fn detect_key(
     // Resample if needed
     let audio = if decoded.sample_rate != config.sample_rate {
         handle.set_progress(0.2);
-        resample_audio(&decoded, config.sample_rate)?
+        resample_audio(decoded.data, decoded.sample_rate, config.sample_rate, decoded.channels)?
     } else {
         decoded.data
     };
@@ -155,48 +155,26 @@ pub fn detect_key(
     Ok(result)
 }
 
-/// Resample audio (same as in bpm.rs, could be shared)
-fn resample_audio(decoded: &DecodedTrack, target_sr: u32) -> AppResult<Vec<f32>> {
-    let input_sr = decoded.sample_rate as f32;
-    let output_sr = target_sr as f32;
-    let channels = decoded.channels as usize;
-    let ratio = output_sr / input_sr;
+/// Detect key from pre-decoded mono audio buffer (for unified analysis pipeline)
+pub fn detect_key_from_audio(
+    mono_audio: &[f32],
+    sample_rate: u32,
+    _config: &KeyConfig,
+    handle: &AnalysisHandle,
+) -> AppResult<KeyResult> {
+    handle.set_progress(0.4);
 
-    // Simple linear interpolation resampling
-    let input_samples = &decoded.data;
-    let input_len = input_samples.len() / channels;
-    let output_len = (input_len as f32 * ratio) as usize;
-    let mut output = Vec::with_capacity(output_len * channels);
+    // Extract chroma features
+    let chroma = extract_chroma(mono_audio, sample_rate)?;
 
-    for c in 0..channels {
-        for i in 0..output_len {
-            let src_idx = i as f32 / ratio;
-            let idx = src_idx as usize;
-            let frac = src_idx - idx as f32;
+    handle.set_progress(0.7);
 
-            let sample = if idx + 1 < input_len {
-                let s1 = input_samples[idx * channels + c];
-                let s2 = input_samples[(idx + 1) * channels + c];
-                s1 + (s2 - s1) * frac
-            } else if idx < input_len {
-                input_samples[idx * channels + c]
-            } else {
-                0.0
-            };
-            output.push(sample);
-        }
-    }
+    // Apply Krumhansl-Schmuckler algorithm
+    let result = krumhansl_schmuckler(&chroma);
 
-    Ok(output)
-}
+    handle.set_progress(0.9);
 
-/// Convert stereo to mono
-#[allow(clippy::chunks_exact_to_as_chunks)]
-fn convert_to_mono(stereo: &[f32]) -> Vec<f32> {
-    stereo
-        .chunks_exact(2)
-        .map(|frame| (frame[0] + frame[1]) * 0.5)
-        .collect()
+    Ok(result)
 }
 
 /// Extract chroma features (simple implementation)

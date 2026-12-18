@@ -1,6 +1,7 @@
 pub mod decoder;
 pub mod preview;
 pub mod types;
+pub mod utils;
 
 // #[cfg(feature = "asio")]
 // pub mod asio;
@@ -11,6 +12,7 @@ use crate::utils::error::AppError;
 pub use decoder::{decode_file, decode_for_analysis};
 pub use preview::PreviewPlayer;
 pub use types::{AudioConfig, AudioDevice, DecodedTrack, PreviewHandle};
+pub use utils::{verify_audio_file, resample_audio, convert_to_mono, convert_to_mono_general};
 
 /// High-level audio engine for preview playback
 pub struct AudioEngine {

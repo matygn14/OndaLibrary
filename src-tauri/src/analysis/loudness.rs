@@ -2,7 +2,7 @@
 
 use crate::analysis::types::{AnalysisHandle, AnalysisStage};
 use crate::audio::decoder::decode_file;
-use crate::audio::types::DecodedTrack;
+use crate::audio::utils::resample_audio;
 use crate::utils::error::{AppError, AppResult};
 
 /// Loudness measurement result
@@ -72,7 +72,7 @@ pub fn measure_loudness(
     // Resample if needed
     let audio = if decoded.sample_rate != config.sample_rate {
         handle.set_progress(0.2);
-        resample_audio(&decoded, config.sample_rate)?
+        resample_audio(decoded.data, decoded.sample_rate, config.sample_rate, decoded.channels)?
     } else {
         decoded.data
     };
@@ -141,39 +141,60 @@ pub fn measure_loudness(
     })
 }
 
-/// Resample audio (shared implementation)
-fn resample_audio(decoded: &DecodedTrack, target_sr: u32) -> AppResult<Vec<f32>> {
-    let input_sr = decoded.sample_rate as f32;
-    let output_sr = target_sr as f32;
-    let channels = decoded.channels as usize;
-    let ratio = output_sr / input_sr;
+/// Measure loudness from pre-decoded audio buffer (for unified analysis pipeline)
+pub fn measure_loudness_from_audio(
+    audio: &[f32],
+    sample_rate: u32,
+    channels: u16,
+    config: &LoudnessConfig,
+    handle: &AnalysisHandle,
+) -> AppResult<LoudnessResult> {
+    handle.set_progress(0.4);
 
-    // Simple linear interpolation resampling
-    let input_samples = &decoded.data;
-    let input_len = input_samples.len() / channels;
-    let output_len = (input_len as f32 * ratio) as usize;
-    let mut output = Vec::with_capacity(output_len * channels);
+    // Convert to channel layout
+    let prepared_channels = prepare_channels(audio, channels, config.channel_config);
+    // Clone for true peak calculation later
+    let channels_for_true_peak = prepared_channels.clone();
 
-    for c in 0..channels {
-        for i in 0..output_len {
-            let src_idx = i as f32 / ratio;
-            let idx = src_idx as usize;
-            let frac = src_idx - idx as f32;
-
-            let sample = if idx + 1 < input_len {
-                let s1 = input_samples[idx * channels + c];
-                let s2 = input_samples[(idx + 1) * channels + c];
-                s1 + (s2 - s1) * frac
-            } else if idx < input_len {
-                input_samples[idx * channels + c]
-            } else {
-                0.0
-            };
-            output.push(sample);
-        }
+    // Apply K-weighting filter (pre-filter + RLB filter)
+    let mut k_weighted = Vec::new();
+    for channel in prepared_channels {
+        k_weighted.push(apply_k_weighting(&channel, sample_rate));
     }
 
-    Ok(output)
+    if handle.is_cancelled() {
+        return Err(AppError::Analysis(
+            crate::utils::error::AnalysisError::Cancelled,
+        ));
+    }
+
+    // Calculate momentary loudness (400ms window)
+    let momentary =
+        compute_momentary_loudness(&k_weighted, sample_rate, config.channel_config);
+
+    if handle.is_cancelled() {
+        return Err(AppError::Analysis(
+            crate::utils::error::AnalysisError::Cancelled,
+        ));
+    }
+
+    // Calculate short-term loudness (3s window)
+    let short_term =
+        compute_short_term_loudness(&k_weighted, sample_rate, config.channel_config);
+
+    // Calculate integrated loudness (gated)
+    let integrated =
+        compute_integrated_loudness(&k_weighted, sample_rate, config.channel_config);
+
+    // Calculate true peak
+    let true_peak = compute_true_peak(&channels_for_true_peak, sample_rate);
+
+    Ok(LoudnessResult {
+        integrated_lufs: integrated,
+        true_peak_db: true_peak,
+        momentary_max_lufs: momentary,
+        short_term_max_lufs: short_term,
+    })
 }
 
 /// Prepare channel data based on configuration

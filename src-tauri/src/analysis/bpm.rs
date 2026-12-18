@@ -2,7 +2,7 @@
 
 use crate::analysis::types::{AnalysisHandle, AnalysisStage};
 use crate::audio::decoder::decode_file;
-use crate::audio::types::DecodedTrack;
+use crate::audio::utils::{resample_audio, convert_to_mono};
 use crate::utils::error::{AppError, AppResult};
 use std::collections::VecDeque;
 
@@ -74,7 +74,7 @@ pub fn detect_bpm_detailed(
     // Resample to analysis sample rate if needed
     let audio = if decoded.sample_rate != config.sample_rate {
         handle.set_progress(0.3);
-        resample_audio(&decoded, config.sample_rate)?
+        resample_audio(decoded.data, decoded.sample_rate, config.sample_rate, decoded.channels)?
     } else {
         decoded.data
     };
@@ -126,49 +126,47 @@ pub fn detect_bpm_detailed(
     })
 }
 
-/// Resample audio to target sample rate (simple linear interpolation)
-fn resample_audio(decoded: &DecodedTrack, target_sr: u32) -> AppResult<Vec<f32>> {
-    let input_sr = decoded.sample_rate as f32;
-    let output_sr = target_sr as f32;
-    let channels = decoded.channels as usize;
-    let ratio = output_sr / input_sr;
+/// Detect BPM from pre-decoded mono audio buffer (for unified analysis pipeline)
+pub fn detect_bpm_detailed_from_audio(
+    mono_audio: &[f32],
+    sample_rate: u32,
+    config: &BpmConfig,
+    handle: &AnalysisHandle,
+) -> AppResult<BpmResult> {
+    handle.set_progress(0.3);
+    handle.set_stage(AnalysisStage::ComputingOnsets);
 
-    // Simple linear interpolation resampling
-    let input_samples = &decoded.data;
-    let input_len = input_samples.len() / channels;
-    let output_len = (input_len as f32 * ratio) as usize;
-    let mut output = Vec::with_capacity(output_len * channels);
+    // Detect onsets
+    let onsets = detect_onsets(mono_audio, sample_rate, config.onset_threshold, handle)?;
 
-    for c in 0..channels {
-        for i in 0..output_len {
-            let src_idx = i as f32 / ratio;
-            let idx = src_idx as usize;
-            let frac = src_idx - idx as f32;
-
-            let sample = if idx + 1 < input_len {
-                let s1 = input_samples[idx * channels + c];
-                let s2 = input_samples[(idx + 1) * channels + c];
-                s1 + (s2 - s1) * frac
-            } else if idx < input_len {
-                input_samples[idx * channels + c]
-            } else {
-                0.0
-            };
-            output.push(sample);
-        }
+    if handle.is_cancelled() {
+        return Err(AppError::Analysis(
+            crate::utils::error::AnalysisError::Cancelled,
+        ));
     }
 
-    Ok(output)
+    handle.set_progress(0.5);
+    handle.set_stage(AnalysisStage::EstimatingTempo);
+
+    // Estimate tempo from onsets
+    let (bpm, confidence, beat_tempos) = estimate_tempo(
+        &onsets,
+        sample_rate,
+        config.min_bpm,
+        config.max_bpm,
+        config.variable_tempo,
+    )?;
+
+    handle.set_progress(0.7);
+
+    Ok(BpmResult {
+        bpm,
+        confidence,
+        onsets,
+        beat_tempos,
+    })
 }
 
-/// Convert stereo to mono
-#[allow(clippy::chunks_exact_to_as_chunks)]
-fn convert_to_mono(stereo: &[f32]) -> Vec<f32> {
-    stereo
-        .chunks_exact(2)
-        .map(|frame| (frame[0] + frame[1]) * 0.5)
-        .collect()
-}
 
 /// Detect onsets using a real FFT + half-wave-rectified spectral flux with
 /// an adaptive local threshold (mean + k·std of recent flux history), like

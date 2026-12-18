@@ -1,13 +1,15 @@
 //! Analysis worker: Rayon thread pool, job queue, progress reporting
 
 use crate::analysis::beatgrid::{BeatGridConfig, generate_beatgrid};
-use crate::analysis::bpm::{BpmResult, detect_bpm_detailed};
-use crate::analysis::key::detect_key;
-use crate::analysis::loudness::measure_loudness;
+use crate::analysis::bpm::{BpmResult, detect_bpm_detailed_from_audio};
+use crate::analysis::key::detect_key_from_audio;
+use crate::analysis::loudness::measure_loudness_from_audio;
 use crate::analysis::types::{
     AnalysisConfig, AnalysisHandle, AnalysisJob, AnalysisProgress, AnalysisResult, AnalysisStage,
     AnalysisStatus, BatchAnalysisRequest,
 };
+use crate::audio::decoder::decode_file;
+use crate::audio::utils::{convert_to_mono, resample_audio};
 use crate::library::repository::TrackRepository;
 use crate::library::types::AnalysisData;
 use crate::utils::error::{AnalysisError, AppError, AppResult};
@@ -194,7 +196,7 @@ struct JobContext<'a> {
     tracks: &'a Arc<TrackRepository>,
 }
 
-/// Run a single analysis job
+/// Run a single analysis job - unified pipeline that decodes once
 fn run_analysis_job(
     job_id: u64,
     track_id: i64,
@@ -231,28 +233,76 @@ fn run_analysis_job(
         return Err(AppError::Analysis(AnalysisError::Cancelled));
     }
 
-    // Run BPM detection with detailed onsets for beatgrid
-    let bpm_result: BpmResult = detect_bpm_detailed(&track_path, &config.into(), &handle)?;
+    // DECODE ONCE at the target sample rate (48kHz for analysis)
+    let target_sample_rate = 48000;
+    handle.set_progress(0.1);
+    handle.set_stage(AnalysisStage::Decoding);
+
+    let decoded = decode_file(&track_path, target_sample_rate)?;
 
     if handle.is_cancelled() {
         return Err(AppError::Analysis(AnalysisError::Cancelled));
     }
 
-    // Run key detection
-    let key_result = detect_key(&track_path, &config.into(), &handle)?;
+    // Resample if needed (file might have different sample rate)
+    let audio = if decoded.sample_rate != target_sample_rate {
+        handle.set_progress(0.2);
+        resample_audio(decoded.data, decoded.sample_rate, target_sample_rate, decoded.channels)?
+    } else {
+        decoded.data
+    };
 
     if handle.is_cancelled() {
         return Err(AppError::Analysis(AnalysisError::Cancelled));
     }
 
-    // Run loudness measurement
-    let loudness = measure_loudness(&track_path, &config.into(), &handle)?;
+    // Convert to mono once for all analysis stages
+    let mono = if decoded.channels == 2 {
+        convert_to_mono(&audio)
+    } else {
+        audio.clone()
+    };
+
+    // Run BPM detection with detailed onsets for beatgrid (uses pre-decoded mono audio)
+    handle.set_progress(0.3);
+    handle.set_stage(AnalysisStage::ComputingOnsets);
+    let bpm_result: BpmResult = detect_bpm_detailed_from_audio(
+        &mono,
+        target_sample_rate,
+        &config.into(),
+        &handle,
+    )?;
+
+    if handle.is_cancelled() {
+        return Err(AppError::Analysis(AnalysisError::Cancelled));
+    }
+
+    // Run key detection (uses pre-decoded mono audio)
+    handle.set_progress(0.5);
+    handle.set_stage(AnalysisStage::DetectingKey);
+    let key_result = detect_key_from_audio(&mono, target_sample_rate, &config.into(), &handle)?;
+
+    if handle.is_cancelled() {
+        return Err(AppError::Analysis(AnalysisError::Cancelled));
+    }
+
+    // Run loudness measurement (uses original interleaved audio for multi-channel analysis)
+    handle.set_progress(0.7);
+    handle.set_stage(AnalysisStage::MeasuringLoudness);
+    let loudness = measure_loudness_from_audio(
+        &audio, // Use original interleaved audio for multi-channel loudness
+        target_sample_rate,
+        decoded.channels,
+        &config.into(),
+        &handle,
+    )?;
 
     if handle.is_cancelled() {
         return Err(AppError::Analysis(AnalysisError::Cancelled));
     }
 
     // Generate beatgrid using onsets from BPM detection
+    handle.set_progress(0.85);
     let beatgrid_config: BeatGridConfig = config.into();
     let beatgrid = generate_beatgrid(
         &bpm_result.onsets,
