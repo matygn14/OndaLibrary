@@ -192,6 +192,17 @@ impl Scanner {
         }))
     }
 
+    /// Sanitize a string for use as a filename or folder name
+    fn sanitize_filename(s: &str) -> String {
+        // Replace filesystem-invalid characters with underscore
+        s.chars()
+            .map(|c| match c {
+                '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+                c => c,
+            })
+            .collect()
+    }
+
     /// Compute the destination path for a file in the library folder
     fn compute_dest_path(
         &self,
@@ -203,16 +214,25 @@ impl Scanner {
     ) -> AppResult<PathBuf> {
         // Build the new filename: if the track has a number, prefix it as
         // "01 - Title"; otherwise use the title (or fall back to the original name)
+        // Preserve the original file extension
+        let ext = source
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| format!(".{}", e))
+            .unwrap_or_default();
+
         let original_name = source
             .file_name()
             .map(|f| f.to_string_lossy().to_string())
             .unwrap_or_default();
+
         let filename = match title {
             Some(title) => {
+                let sanitized_title = Self::sanitize_filename(title);
                 if track_number > 0 {
-                    format!("{:02} - {}", track_number, title)
+                    format!("{:02} - {}{}", track_number, sanitized_title, ext)
                 } else {
-                    title.to_string()
+                    format!("{}{}", sanitized_title, ext)
                 }
             }
             None => original_name,
@@ -227,8 +247,8 @@ impl Scanner {
         let organize = self.keep_library_organized && artist.is_some() && album.is_some();
         let mut dest = PathBuf::from(base).join(MUSIC_LIBRARY_SUBDIR);
         if organize {
-            dest = dest.join(artist.unwrap_or(""));
-            dest = dest.join(album.unwrap_or(""));
+            dest = dest.join(Self::sanitize_filename(artist.unwrap_or("")));
+            dest = dest.join(Self::sanitize_filename(album.unwrap_or("")));
         }
         dest = dest.join(&filename);
 
