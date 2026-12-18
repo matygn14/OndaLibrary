@@ -103,8 +103,11 @@ function loadVisible(): string[] {
     if (!raw) return DEFAULT_VISIBLE;
     const stored: unknown = JSON.parse(raw);
     if (!Array.isArray(stored)) return DEFAULT_VISIBLE;
-    // Keep only known keys, in registry order
-    return COLUMNS.filter((c) => stored.includes(c.key)).map((c) => c.key);
+    // Keep only known keys, but in the SAVED order: the array is the
+    // column order, so re-sorting it to registry order would discard
+    // any reordering the user did by dragging.
+    const known = new Set(COLUMNS.map((c) => c.key));
+    return stored.filter((k): k is string => known.has(k as string));
   } catch {
     return DEFAULT_VISIBLE;
   }
@@ -307,11 +310,8 @@ export default function Library() {
         const id = next.join("\u0000");
         // Compare against the live DOM order, not a remembered one: if the
         // DOM has already caught up, `next` equals it and we skip; if the
-        // DOM is still behind (frozen), `next` differs and we must push.
-        const domId = domOrder.join("\u0000");
-        console.log("[column-drag] DOM:", domOrder.join(", "));
-        if (id !== domId) {
-          console.log("[column-drag] setVisible ->", next.join(", "));
+        // DOM is still behind, `next` differs and we must push.
+        if (id !== domOrder.join("\u0000")) {
           setVisible(next);
         }
         setDropHintX(hintX);
@@ -361,9 +361,20 @@ export default function Library() {
     }
   }, [search, refresh]);
 
+  const colByKey = useMemo(
+    () => new Map(COLUMNS.map((c) => [c.key, c] as [string, ColumnDef])),
+    []
+  );
+
+  // `visible` is the order, not just the membership set: map it through
+  // the registry. Filtering COLUMNS by membership would always come
+  // back in registry order and silently swallow any reordering.
   const visibleCols = useMemo(
-    () => COLUMNS.filter((c) => visible.includes(c.key)),
-    [visible]
+    () =>
+      visible
+        .map((k) => colByKey.get(k))
+        .filter((c): c is ColumnDef => c !== undefined),
+    [visible, colByKey]
   );
   const gridTemplate = useMemo(
     () => visibleCols.map((c) => c.width).join(" "),
