@@ -250,7 +250,6 @@ export default function Library() {
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [dropHintX, setDropHintX] = useState<number | null>(null);
   const headerRef = useRef<HTMLDivElement>(null);
-  const lastOrderRef = useRef("");
 
   const startDrag = useCallback(
     (e: React.MouseEvent<HTMLSpanElement>) => {
@@ -306,11 +305,13 @@ export default function Library() {
         const next = [...without];
         next.splice(pos, 0, key);
         const id = next.join("\u0000");
-        // Idempotent: repeated moves in the same gap produce the same
-        // order and are skipped instead of re-rendering on every event.
-        if (id !== lastOrderRef.current) {
-          lastOrderRef.current = id;
-          console.log("[column-drag] reorder:", next.join(", "));
+        // Compare against the live DOM order, not a remembered one: if the
+        // DOM has already caught up, `next` equals it and we skip; if the
+        // DOM is still behind (frozen), `next` differs and we must push.
+        const domId = domOrder.join("\u0000");
+        console.log("[column-drag] DOM:", domOrder.join(", "));
+        if (id !== domId) {
+          console.log("[column-drag] setVisible ->", next.join(", "));
           setVisible(next);
         }
         setDropHintX(hintX);
