@@ -77,6 +77,7 @@ pub fn run() {
             commands::library::get_cues,
             commands::library::delete_track,
             commands::library::search_tracks,
+            commands::library::import_rekordbox_xml,
             // Analysis commands
             commands::analysis::analyze_track,
             commands::analysis::analyze_batch,

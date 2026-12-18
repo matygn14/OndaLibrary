@@ -452,6 +452,16 @@ impl TrackRepository {
             .optional()?;
         Ok(track)
     }
+
+    /// Get track by file path
+    pub fn get_by_path(&self, path: &str) -> AppResult<Option<Track>> {
+        let conn = self.pool.lock().unwrap();
+        let sql = format!("SELECT {} FROM tracks WHERE path = ?", TRACK_COLUMNS);
+        let track = conn
+            .query_row(&sql, params![path], row_to_track)
+            .optional()?;
+        Ok(track)
+    }
 }
 
 /// Playlist repository

@@ -3,6 +3,7 @@
 pub mod db;
 pub mod library_xml;
 pub mod migrations;
+pub mod rekordbox_import;
 pub mod repository;
 pub mod scanner;
 pub mod types;
@@ -178,6 +179,16 @@ impl Library {
     /// Export library to iTunes-style XML (plist format)
     pub fn export_library_xml(&self, path: &std::path::Path) -> AppResult<()> {
         crate::library::library_xml::write_library_xml(path, &self.track_repo, &self.playlist_repo)
+    }
+
+    /// Import Rekordbox XML file
+    pub fn import_rekordbox_xml(&self, xml_path: &str) -> AppResult<crate::library::types::RekordboxImportResult> {
+        crate::library::rekordbox_import::import_rekordbox_xml(
+            xml_path,
+            self.track_repo.clone(),
+            self.playlist_repo.clone(),
+            self.conn.clone(),
+        )
     }
 
     /// Create export job

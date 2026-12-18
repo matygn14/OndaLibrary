@@ -1,6 +1,7 @@
 //! Library-related Tauri commands
 
 use crate::library::Library;
+use crate::library::types::RekordboxImportResult;
 use crate::library::scanner::Scanner;
 use crate::library::types::{
     AnalysisData, CuePoint, ImportProgress, ImportResult, Page, PagedResult, Playlist, Track,
@@ -200,4 +201,13 @@ pub fn search_tracks(
     library: State<'_, Library>,
 ) -> AppResult<PagedResult<Track>> {
     library.search_tracks(&query, page)
+}
+
+/// Import Rekordbox XML file
+#[tauri::command]
+pub fn import_rekordbox_xml(
+    xml_path: String,
+    library: State<'_, Library>,
+) -> AppResult<RekordboxImportResult> {
+    library.import_rekordbox_xml(&xml_path)
 }

@@ -226,6 +226,18 @@ pub struct ImportResult {
     pub failed_count: usize,
 }
 
+/// Rekordbox XML import result
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct RekordboxImportResult {
+    pub tracks_imported: usize,
+    pub tracks_skipped: usize,
+    pub tracks_failed: usize,
+    pub playlists_imported: usize,
+    pub cues_imported: usize,
+    pub beatgrids_imported: usize,
+    pub errors: Vec<String>,
+}
+
 impl std::fmt::Display for CueType {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let s = match self {
