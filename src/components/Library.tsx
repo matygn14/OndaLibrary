@@ -237,39 +237,48 @@ export default function Library() {
     );
   }, []);
 
-  // Drag-to-reorder: the visible array is the order itself (also
-  // persisted), so reordering it is all that's needed. Reorder live on
-  // dragover (before/after the hovered column's midpoint) so it feels
-  // like a native table.
+  // Reorder by mouse-drag on the header cells. Plain HTML5 drag & drop
+  // (draggable + dragover/drop) is unreliable in the Tauri webview on
+  // Windows, so this uses mousedown + window-level mousemove/mouseup
+  // instead: reorder live when the pointer crosses the midpoint of the
+  // hovered column.
   const [dragKey, setDragKey] = useState<string | null>(null);
 
-  const handleDragStart = useCallback(
-    (e: React.DragEvent, key: string) => {
-      setDragKey(key);
-      e.dataTransfer.effectAllowed = "move";
-      e.dataTransfer.setData("text/plain", key);
-    },
-    []
-  );
+  const startDrag = useCallback((e: React.MouseEvent, key: string) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const startX = e.clientX;
+    let active = false;
 
-  const handleDragOver = useCallback(
-    (e: React.DragEvent, key: string) => {
-      e.preventDefault();
-      e.dataTransfer.dropEffect = "move";
-      if (!dragKey || dragKey === key) return;
-      const rect = e.currentTarget.getBoundingClientRect();
-      const after = e.clientX > rect.left + rect.width / 2;
+    const onMove = (ev: MouseEvent) => {
+      if (!active) {
+        if (Math.abs(ev.clientX - startX) < 5) return; // click, not a drag
+        active = true;
+        setDragKey(key);
+      }
+      const el = document.elementFromPoint(ev.clientX, ev.clientY);
+      const cell = el?.closest(".library-header-cell") as HTMLElement | null;
+      const targetKey = cell?.dataset.col ?? "";
+      if (!cell || targetKey === key) return;
+      const rect = cell.getBoundingClientRect();
+      const after = ev.clientX > rect.left + rect.width / 2;
       setVisible((v) => {
-        const next = v.filter((k) => k !== dragKey);
-        const idx = next.indexOf(key) + (after ? 1 : 0);
-        next.splice(idx, 0, dragKey);
+        const next = v.filter((k) => k !== key);
+        const idx = next.indexOf(targetKey) + (after ? 1 : 0);
+        next.splice(idx, 0, key);
         return next;
       });
-    },
-    [dragKey]
-  );
+    };
 
-  const handleDragEnd = useCallback(() => setDragKey(null), []);
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      if (active) setDragKey(null);
+    };
+
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  }, []);
 
   const openMenu = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
@@ -339,14 +348,8 @@ export default function Library() {
           {visibleCols.map((c) => (
             <span
               key={c.key}
-              draggable
-              onDragStart={(e) => handleDragStart(e, c.key)}
-              onDragOver={(e) => handleDragOver(e, c.key)}
-              onDrop={(e) => {
-                e.preventDefault();
-                handleDragEnd();
-              }}
-              onDragEnd={handleDragEnd}
+              data-col={c.key}
+              onMouseDown={(e) => startDrag(e, c.key)}
               className={
                 "library-header-cell" +
                 (dragKey === c.key ? " library-header-cell--dragging" : "")
