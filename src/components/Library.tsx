@@ -232,7 +232,9 @@ export default function Library() {
   }, [visible]);
 
   const onToggleColumn = useCallback((key: string) => {
-    setVisible((v) => (v.includes(key) ? v.filter((k) => k !== key) : v));
+    setVisible((v) =>
+      v.includes(key) ? v.filter((k) => k !== key) : [...v, key]
+    );
   }, []);
 
   const openMenu = useCallback((e: React.MouseEvent) => {
