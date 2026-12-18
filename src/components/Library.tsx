@@ -237,21 +237,20 @@ export default function Library() {
     );
   }, []);
 
-  // Reorder by click-drag on the header cells. Plain HTML5 drag & drop is
-  // blocked in the Tauri webview on Windows, and pointer-capture events
-  // didn't arrive reliably there either, so this uses plain document-level
-  // mousemove/mouseup: while the button is held, every move is tested
-  // against the live rects of the header cells (the header is sticky and
-  // never moves) and a drop indicator is drawn at the insertion point.
-  // No elementFromPoint hit-testing involved.
+  // Reorder by click-drag on the header cells. HTML5 drag & drop is blocked
+  // in the Tauri webview on Windows, and pointer capture didn't deliver
+  // events reliably there either, so we handle mousedown on the cell and
+  // attach plain document-level mousemove/mouseup while the button is held.
+  // The insertion point is computed from the live rects of the header's own
+  // children (the header is sticky and never moves), with no
+  // elementFromPoint hit-testing. The new order is derived from the DOM's
+  // current cell order, not from React state: state can lag the DOM by a
+  // frame or more mid-drag, and comparing against a stale snapshot is what
+  // previously froze the columns while the hint kept moving.
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [dropHintX, setDropHintX] = useState<number | null>(null);
   const headerRef = useRef<HTMLDivElement>(null);
-  const visibleRef = useRef(visible);
-
-  useEffect(() => {
-    visibleRef.current = visible;
-  }, [visible]);
+  const lastOrderRef = useRef("");
 
   const startDrag = useCallback(
     (e: React.MouseEvent<HTMLSpanElement>) => {
@@ -273,21 +272,23 @@ export default function Library() {
           setDragKey(key);
         }
         const header = headerRef.current;
-        const vis = visibleRef.current;
-        if (!header || !vis.includes(key)) return;
+        if (!header) return;
+        const headerRect = header.getBoundingClientRect();
         const cells = Array.from(header.children).filter(
           (el): el is HTMLElement =>
             el instanceof HTMLElement && el.dataset.col != null
         );
-        const headerRect = header.getBoundingClientRect();
-        const without = vis.filter((k) => k !== key);
+        // The DOM order is the source of truth for what is on screen.
+        const domOrder = cells.map((el) => el.dataset.col as string);
+        if (!domOrder.includes(key)) return;
+        const without = domOrder.filter((k) => k !== key);
         // First cell whose midpoint lies right of the pointer: insert
         // before its left edge, otherwise append at the end.
         let pos = without.length;
         let hintX: number | null = null;
         for (const el of cells) {
-          const col = el.dataset.col;
-          if (!col || col === key) continue;
+          const col = el.dataset.col as string;
+          if (col === key) continue;
           const r = el.getBoundingClientRect();
           if (ev.clientX < r.left + r.width / 2) {
             pos = without.indexOf(col);
@@ -304,7 +305,14 @@ export default function Library() {
         }
         const next = [...without];
         next.splice(pos, 0, key);
-        if (next.join("\u0000") !== vis.join("\u0000")) setVisible(next);
+        const id = next.join("\u0000");
+        // Idempotent: repeated moves in the same gap produce the same
+        // order and are skipped instead of re-rendering on every event.
+        if (id !== lastOrderRef.current) {
+          lastOrderRef.current = id;
+          console.log("[column-drag] reorder:", next.join(", "));
+          setVisible(next);
+        }
         setDropHintX(hintX);
       };
 
