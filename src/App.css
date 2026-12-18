@@ -483,6 +483,8 @@ body {
   text-transform: uppercase;
   letter-spacing: 0.04em;
   background: var(--bg-2);
+  /* sticky anchors the drop hint (position: absolute) to the header,
+     not to the nearest positioned ancestor further up the tree */
   position: sticky;
   top: 0;
   z-index: 1;
