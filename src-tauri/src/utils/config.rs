@@ -2,7 +2,7 @@ use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-use crate::utils::constants::{DEFAULT_BUFFER_SIZE, DEFAULT_SAMPLE_RATE, default_library_xml_path};
+use crate::utils::constants::{DEFAULT_BUFFER_SIZE, DEFAULT_SAMPLE_RATE};
 use crate::utils::error::AppError;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -30,9 +30,11 @@ pub struct AudioConfig {
 pub struct LibraryConfig {
     pub watch_folders: Vec<PathBuf>,
     pub auto_analyze_on_import: bool,
-    /// Output path for the iTunes-style OndaLibrary.xml export (None = not set)
+    /// Path to the master database file (masterdb) inside the configured library folder.
+    /// This database contains ALL track metadata, analysis, cues, playlists, etc.
+    /// Unlike iTunes Library.xml, this masterdb is not limited and stores everything.
     #[serde(default)]
-    pub library_xml_path: Option<String>,
+    pub masterdb_path: Option<String>,
     /// Copy added files into the library folder
     #[serde(default = "default_copy_to_library")]
     pub copy_to_library: bool,
@@ -92,7 +94,7 @@ impl Default for AppConfig {
             library: LibraryConfig {
                 watch_folders: vec![],
                 auto_analyze_on_import: true,
-                library_xml_path: default_library_xml_path(),
+                masterdb_path: None,
                 copy_to_library: default_copy_to_library(),
                 keep_library_organized: default_keep_library_organized(),
             },
@@ -150,12 +152,28 @@ impl AppConfig {
         Ok(())
     }
 
-    /// Get the database path
+    /// Get the database path (legacy - used for config directory library.db)
     pub fn database_path() -> Result<PathBuf, AppError> {
         let proj = ProjectDirs::from("com", "ondalibrary", "OndaLibrary")
             .ok_or_else(|| AppError::Config("No project dirs found".into()))?;
         let data_dir = proj.data_dir();
         std::fs::create_dir_all(data_dir)?;
         Ok(data_dir.join("library.db"))
+    }
+
+    /// Get the master database path from config
+    /// Returns the masterdb path if configured, otherwise falls back to the default database path
+    pub fn masterdb_path(&self) -> Result<PathBuf, AppError> {
+        if let Some(path) = &self.library.masterdb_path
+            && !path.is_empty()
+        {
+            let path_buf = PathBuf::from(path);
+            if let Some(parent) = path_buf.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            return Ok(path_buf);
+        }
+        // Fallback to default database path
+        Self::database_path()
     }
 }

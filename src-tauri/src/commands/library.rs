@@ -52,10 +52,10 @@ pub async fn import_folder(
     let config = app_handle.state::<crate::utils::config::AppConfig>();
     let library_config = &config.library;
 
-    // Derive the library base path from library_xml_path (parent directory of the XML path)
-    // If library_xml_path is not set, fall back to the Documents/OndaLibrary folder
+    // Derive the library base path from masterdb_path (parent directory of the masterdb file)
+    // If masterdb_path is not set, fall back to the Documents/OndaLibrary folder
     let library_base_path: Option<std::path::PathBuf> = library_config
-        .library_xml_path
+        .masterdb_path
         .as_ref()
         .map(|p| {
             std::path::Path::new(p)

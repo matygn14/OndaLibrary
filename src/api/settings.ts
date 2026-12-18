@@ -103,23 +103,23 @@ export async function setNextDownbeatHotkey(
   return invoke('set_next_downbeat_hotkey', { hotkey });
 }
 
-// ===== Library XML Export =====
+// ===== Master Database =====
 
-export async function setLibraryXmlPath(
+export async function setMasterdbPath(
   path: string
 ): Promise<void> {
   // Empty string clears the path.
-  return invoke('set_library_xml_path', { path });
+  return invoke('set_masterdb_path', { path });
 }
 
 export async function exportLibraryXml(): Promise<string> {
-  // Returns the path the XML was written to.
+  // Returns the path the iTunes Library.xml was written to.
   return invoke<string>('export_library_xml');
 }
 
-export async function pickLibraryXmlFolder(): Promise<string | null> {
+export async function pickMasterdbFolder(): Promise<string | null> {
   // Returns the selected folder path, or null if cancelled.
-  return invoke<string | null>('pick_library_xml_folder');
+  return invoke<string | null>('pick_masterdb_folder');
 }
 
 export async function setCopyToLibrary(enabled: boolean): Promise<void> {

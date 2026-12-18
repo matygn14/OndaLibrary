@@ -634,32 +634,31 @@ interface BasedatosPanelProps {
 }
 
 function BasedatosPanel({ cfg, update }: BasedatosPanelProps) {
-  const [xmlPath, setXmlPath] = useState(cfg.library.library_xml_path ?? "");
+  const [dbPath, setDbPath] = useState(cfg.library.masterdb_path ?? "");
   const [generating, setGenerating] = useState(false);
 
   useEffect(() => {
-    setXmlPath(cfg.library.library_xml_path ?? "");
-  }, [cfg.library.library_xml_path]);
+    setDbPath(cfg.library.masterdb_path ?? "");
+  }, [cfg.library.masterdb_path]);
 
   const handlePickFolder = async () => {
     try {
-      const folder = await s.pickLibraryXmlFolder();
+      const folder = await s.pickMasterdbFolder();
       if (!folder) return;
 
-      // Construct the full path: selected folder + OndaLibrary.xml
-      const fullPath = `${folder.replace(/\\/g, "/")}/OndaLibrary.xml`;
+      // Construct the full path: selected folder + masterdb
+      const fullPath = `${folder.replace(/\\/g, "/")}/masterdb`;
 
       setGenerating(true);
       try {
-        // Persist the path and generate the XML
+        // Persist the path
         await update(
           async () => {
-            await s.setLibraryXmlPath(fullPath);
-            await s.exportLibraryXml();
+            await s.setMasterdbPath(fullPath);
           },
-          (c) => ({ ...c, library: { ...c.library, library_xml_path: fullPath } })
+          (c) => ({ ...c, library: { ...c.library, masterdb_path: fullPath } })
         );
-        setXmlPath(fullPath);
+        setDbPath(fullPath);
       } finally {
         setGenerating(false);
       }
@@ -669,14 +668,25 @@ function BasedatosPanel({ cfg, update }: BasedatosPanelProps) {
     }
   };
 
+  const handleExportItunes = async () => {
+    try {
+      setGenerating(true);
+      await s.exportLibraryXml();
+    } catch (e) {
+      console.error("Error exporting iTunes Library:", e);
+    } finally {
+      setGenerating(false);
+    }
+  };
+
   return (
     <div className="prefs-section">
       <Field
         label={
           <>
-            Ubicación de OndaLibrary.xml
+            Ubicación de Base de Datos
             <span className="prefs-hint-inline">
-              (se puede utilizar como iTunes Music Library)
+              (archivo masterdb con todos los metadatos)
             </span>
           </>
         }
@@ -685,9 +695,9 @@ function BasedatosPanel({ cfg, update }: BasedatosPanelProps) {
           <input
             type="text"
             className="prefs-input"
-            value={xmlPath}
+            value={dbPath}
             readOnly
-            placeholder="C:/Users/Usuario/Documentos/OndaLibrary/OndaLibrary.xml"
+            placeholder="C:/Users/Usuario/Documentos/OndaLibrary/masterdb"
           />
           <button
             type="button"
@@ -695,10 +705,24 @@ function BasedatosPanel({ cfg, update }: BasedatosPanelProps) {
             onClick={handlePickFolder}
             disabled={generating}
           >
-            {generating ? "Generando…" : "Seleccionar carpeta"}
+            {generating ? "Configurando…" : "Seleccionar carpeta"}
           </button>
         </div>
       </Field>
+
+      <div className="prefs-field">
+        <button
+          type="button"
+          className="prefs-btn"
+          onClick={handleExportItunes}
+          disabled={generating}
+        >
+          {generating ? "Exportando…" : "Exportar iTunes Library.xml"}
+        </button>
+        <p className="prefs-hint">
+          Genera un archivo iTunes Library.xml compatible para usar con otras aplicaciones DJ.
+        </p>
+      </div>
 
       <Toggle
         checked={cfg.library.copy_to_library}

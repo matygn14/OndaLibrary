@@ -204,18 +204,30 @@ impl Library {
     }
 }
 
-/// Tauri state management
+/// Tauri state management - uses masterdb_path from config, falls back to default
 pub fn init_library(app: &tauri::App) -> AppResult<()> {
     let app_handle = app.handle();
-    let config_dir = app_handle
-        .path()
-        .app_config_dir()
-        .map_err(|e| LibraryError::ConfigError(e.to_string()))?;
 
-    std::fs::create_dir_all(&config_dir).map_err(|e| LibraryError::ConfigError(e.to_string()))?;
+    // Get the config to find the masterdb path
+    let config = app_handle.state::<crate::utils::config::AppConfig>();
+    let masterdb_path = config.library.masterdb_path.clone();
 
-    let db_path = config_dir.join("library.db");
-    let library = Library::new(db_path)?;
+    // Resolve the masterdb path (handles fallback to default)
+    let masterdb_path = if let Some(path) = masterdb_path {
+        if !path.is_empty() {
+            let path_buf = std::path::PathBuf::from(path);
+            if let Some(parent) = path_buf.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| LibraryError::ConfigError(e.to_string()))?;
+            }
+            path_buf
+        } else {
+            crate::utils::config::AppConfig::database_path()?
+        }
+    } else {
+        crate::utils::config::AppConfig::database_path()?
+    };
+
+    let library = Library::new(masterdb_path)?;
 
     app.manage(library);
     Ok(())
