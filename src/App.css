@@ -485,6 +485,7 @@ body {
   background: var(--bg-2);
   position: sticky;
   top: 0;
+  z-index: 1;
   border-bottom: 1px solid var(--border);
   min-width: min-content;
   cursor: default;
@@ -495,6 +496,11 @@ body {
   cursor: grab;
   padding: 0 4px;
   border-radius: 4px;
+  touch-action: none;
+}
+
+.library-header-cell:active {
+  cursor: grabbing;
 }
 
 .library-header-cell:hover {
@@ -504,6 +510,16 @@ body {
 .library-header-cell--dragging {
   opacity: 0.4;
   background: var(--bg);
+}
+
+.library-header-drop-hint {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
 }
 
 .library-row {
