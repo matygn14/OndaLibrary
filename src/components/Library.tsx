@@ -237,6 +237,40 @@ export default function Library() {
     );
   }, []);
 
+  // Drag-to-reorder: the visible array is the order itself (also
+  // persisted), so reordering it is all that's needed. Reorder live on
+  // dragover (before/after the hovered column's midpoint) so it feels
+  // like a native table.
+  const [dragKey, setDragKey] = useState<string | null>(null);
+
+  const handleDragStart = useCallback(
+    (e: React.DragEvent, key: string) => {
+      setDragKey(key);
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", key);
+    },
+    []
+  );
+
+  const handleDragOver = useCallback(
+    (e: React.DragEvent, key: string) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      if (!dragKey || dragKey === key) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      const after = e.clientX > rect.left + rect.width / 2;
+      setVisible((v) => {
+        const next = v.filter((k) => k !== dragKey);
+        const idx = next.indexOf(key) + (after ? 1 : 0);
+        next.splice(idx, 0, dragKey);
+        return next;
+      });
+    },
+    [dragKey]
+  );
+
+  const handleDragEnd = useCallback(() => setDragKey(null), []);
+
   const openMenu = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
     setMenu({ x: e.clientX, y: e.clientY });
@@ -303,7 +337,24 @@ export default function Library() {
           title="Click derecho para mostrar/ocultar columnas"
         >
           {visibleCols.map((c) => (
-            <span key={c.key}>{c.label}</span>
+            <span
+              key={c.key}
+              draggable
+              onDragStart={(e) => handleDragStart(e, c.key)}
+              onDragOver={(e) => handleDragOver(e, c.key)}
+              onDrop={(e) => {
+                e.preventDefault();
+                handleDragEnd();
+              }}
+              onDragEnd={handleDragEnd}
+              className={
+                "library-header-cell" +
+                (dragKey === c.key ? " library-header-cell--dragging" : "")
+              }
+              title="Arrastrá para reordenar"
+            >
+              {c.label}
+            </span>
           ))}
         </div>
 

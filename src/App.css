@@ -491,6 +491,21 @@ body {
   user-select: none;
 }
 
+.library-header-cell {
+  cursor: grab;
+  padding: 0 4px;
+  border-radius: 4px;
+}
+
+.library-header-cell:hover {
+  background: var(--bg);
+}
+
+.library-header-cell--dragging {
+  opacity: 0.4;
+  background: var(--bg);
+}
+
 .library-row {
   display: grid;
   padding: 6px 14px;
