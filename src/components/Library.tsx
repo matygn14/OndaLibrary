@@ -237,92 +237,90 @@ export default function Library() {
     );
   }, []);
 
-  // Reorder by pointer-drag on the header cells. HTML5 drag & drop is
-  // blocked in the Tauri webview on Windows, so instead we capture the
-  // pointer on the grabbed cell (setPointerCapture): while captured, all
-  // pointermove/pointerup events keep arriving on that same element even
-  // when the cursor is over another cell. The hovered target is found by
-  // comparing the pointer X against the live rects of the header's own
-  // children (the header is sticky and never moves), so no
-  // elementFromPoint hit-testing is needed.
+  // Reorder by click-drag on the header cells. Plain HTML5 drag & drop is
+  // blocked in the Tauri webview on Windows, and pointer-capture events
+  // didn't arrive reliably there either, so this uses plain document-level
+  // mousemove/mouseup: while the button is held, every move is tested
+  // against the live rects of the header cells (the header is sticky and
+  // never moves) and a drop indicator is drawn at the insertion point.
+  // No elementFromPoint hit-testing involved.
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [dropHintX, setDropHintX] = useState<number | null>(null);
-  const dragRef = useRef<string | null>(null);
   const headerRef = useRef<HTMLDivElement>(null);
+  const visibleRef = useRef(visible);
+
+  useEffect(() => {
+    visibleRef.current = visible;
+  }, [visible]);
 
   const startDrag = useCallback(
-    (e: React.PointerEvent<HTMLSpanElement>) => {
-      if (e.pointerType === "touch" || e.button !== 0) return;
+    (e: React.MouseEvent<HTMLSpanElement>) => {
+      if (e.button !== 0) return;
       const cell = (e.target as HTMLElement).closest(
         ".library-header-cell"
       ) as HTMLElement | null;
       const key = cell?.dataset.col;
       if (!cell || !key) return;
       e.preventDefault();
-      dragRef.current = key;
-      cell.setPointerCapture(e.pointerId);
-      setDragKey(key);
-    },
-    []
-  );
 
-  const onDragMove = useCallback(
-    (e: React.PointerEvent<HTMLSpanElement>) => {
-      const key = dragRef.current;
-      const header = headerRef.current;
-      if (!key || !header) return;
-      e.preventDefault();
+      const startX = e.clientX;
+      let active = false;
 
-      const cells = Array.from(header.children).filter(
-        (el): el is HTMLElement =>
-          el instanceof HTMLElement && el.dataset.col != null
-      );
-      const headerRect = header.getBoundingClientRect();
-      const without = visible.filter((k) => k !== key);
-      // First cell whose midpoint lies right of the pointer: insert before
-      // its left edge, otherwise append at the end.
-      let pos = without.length;
-      let hintX: number | null = null;
-      for (const el of cells) {
-        const col = el.dataset.col;
-        if (!col || col === key) continue;
-        const r = el.getBoundingClientRect();
-        if (e.clientX < r.left + r.width / 2) {
-          pos = without.indexOf(col);
-          hintX = r.left - headerRect.left - 3;
-          break;
+      const onMove = (ev: MouseEvent) => {
+        if (!active) {
+          if (Math.abs(ev.clientX - startX) < 4) return; // a click, not a drag
+          active = true;
+          setDragKey(key);
         }
-      }
-      if (pos < 0) pos = without.length;
-      if (hintX == null) {
-        const last = cells[cells.length - 1];
-        hintX =
-          (last?.getBoundingClientRect().right ?? headerRect.right) -
-          headerRect.left +
-          3;
-      }
-
-      const next = [...without];
-      next.splice(pos, 0, key);
-      if (next.join("\u0000") !== visible.join("\u0000")) setVisible(next);
-      setDropHintX(hintX);
-    },
-    [visible]
-  );
-
-  const endDrag = useCallback(
-    (e: React.PointerEvent<HTMLSpanElement>) => {
-      if (!dragRef.current) return;
-      if (e.type === "pointerup") {
-        try {
-          e.currentTarget.releasePointerCapture(e.pointerId);
-        } catch {
-          // pointer already released — ignore
+        const header = headerRef.current;
+        const vis = visibleRef.current;
+        if (!header || !vis.includes(key)) return;
+        const cells = Array.from(header.children).filter(
+          (el): el is HTMLElement =>
+            el instanceof HTMLElement && el.dataset.col != null
+        );
+        const headerRect = header.getBoundingClientRect();
+        const without = vis.filter((k) => k !== key);
+        // First cell whose midpoint lies right of the pointer: insert
+        // before its left edge, otherwise append at the end.
+        let pos = without.length;
+        let hintX: number | null = null;
+        for (const el of cells) {
+          const col = el.dataset.col;
+          if (!col || col === key) continue;
+          const r = el.getBoundingClientRect();
+          if (ev.clientX < r.left + r.width / 2) {
+            pos = without.indexOf(col);
+            hintX = r.left - headerRect.left - 3;
+            break;
+          }
         }
-      }
-      dragRef.current = null;
-      setDragKey(null);
-      setDropHintX(null);
+        if (hintX == null) {
+          const lastCell = cells[cells.length - 1];
+          hintX =
+            (lastCell?.getBoundingClientRect().right ?? headerRect.right) -
+            headerRect.left +
+            3;
+        }
+        const next = [...without];
+        next.splice(pos, 0, key);
+        if (next.join("\u0000") !== vis.join("\u0000")) setVisible(next);
+        setDropHintX(hintX);
+      };
+
+      const onUp = () => {
+        document.removeEventListener("mousemove", onMove);
+        document.removeEventListener("mouseup", onUp);
+        window.removeEventListener("blur", onUp);
+        if (active) {
+          setDragKey(null);
+          setDropHintX(null);
+        }
+      };
+
+      document.addEventListener("mousemove", onMove);
+      document.addEventListener("mouseup", onUp);
+      window.addEventListener("blur", onUp);
     },
     []
   );
@@ -397,10 +395,7 @@ export default function Library() {
             <span
               key={c.key}
               data-col={c.key}
-              onPointerDown={startDrag}
-              onPointerMove={onDragMove}
-              onPointerUp={endDrag}
-              onPointerCancel={endDrag}
+              onMouseDown={startDrag}
               className={
                 "library-header-cell" +
                 (dragKey === c.key ? " library-header-cell--dragging" : "")
