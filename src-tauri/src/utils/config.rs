@@ -2,7 +2,7 @@ use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-use crate::utils::constants::{DEFAULT_BUFFER_SIZE, DEFAULT_SAMPLE_RATE};
+use crate::utils::constants::{DEFAULT_BUFFER_SIZE, DEFAULT_SAMPLE_RATE, default_masterdb_path};
 use crate::utils::error::AppError;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -94,7 +94,7 @@ impl Default for AppConfig {
             library: LibraryConfig {
                 watch_folders: vec![],
                 auto_analyze_on_import: true,
-                masterdb_path: None,
+                masterdb_path: default_masterdb_path(),
                 copy_to_library: default_copy_to_library(),
                 keep_library_organized: default_keep_library_organized(),
             },
