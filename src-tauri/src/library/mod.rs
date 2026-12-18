@@ -182,7 +182,10 @@ impl Library {
     }
 
     /// Import Rekordbox XML file
-    pub fn import_rekordbox_xml(&self, xml_path: &str) -> AppResult<crate::library::types::RekordboxImportResult> {
+    pub fn import_rekordbox_xml(
+        &self,
+        xml_path: &str,
+    ) -> AppResult<crate::library::types::RekordboxImportResult> {
         crate::library::rekordbox_import::import_rekordbox_xml(
             xml_path,
             self.track_repo.clone(),
@@ -228,7 +231,8 @@ pub fn init_library(app: &tauri::App) -> AppResult<()> {
         if !path.is_empty() {
             let path_buf = std::path::PathBuf::from(path);
             if let Some(parent) = path_buf.parent() {
-                std::fs::create_dir_all(parent).map_err(|e| LibraryError::ConfigError(e.to_string()))?;
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| LibraryError::ConfigError(e.to_string()))?;
             }
             path_buf
         } else {

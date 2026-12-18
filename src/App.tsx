@@ -3,7 +3,7 @@ import TopMenuBar, { MenuAction } from "./components/TopMenuBar";
 import Player from "./components/Player";
 import Library from "./components/Library";
 import PreferencesDialog from "./components/PreferencesDialog";
-import { listTracks } from "./api/library";
+import { listTracks, importTrack, importFolder, pickImportFolder, pickImportTrack, importRekordboxXml } from "./api/library";
 import { analyzeBatch, onAnalysisProgress } from "./api/analysis";
 import type { AnalysisProgress } from "./types/analysis";
 import "./App.css";
@@ -60,7 +60,7 @@ function App() {
     }
   }, []);
 
-  const handleAction = (action: MenuAction) => {
+  const handleAction = async (action: MenuAction) => {
     switch (action) {
       case "analyze-library":
         void handleAnalyzeLibrary(false);
@@ -71,6 +71,37 @@ function App() {
       case "preferences":
         setPrefsOpen(true);
         return;
+      case "import-track": {
+        void pickImportTrack().then((path) => {
+          if (path) {
+            void importTrack(path);
+            setMenuMsg(`Importando pista: ${path}`);
+          }
+        });
+        return;
+      }
+      case "import-folder": {
+        void pickImportFolder().then((path) => {
+          if (path) {
+            void importFolder(path);
+            setMenuMsg(`Importando carpeta: ${path}`);
+          }
+        });
+        return;
+      }
+      case "import-playlist": {
+        // Open a file dialog for Rekordbox XML
+        const { open } = await import('@tauri-apps/plugin-dialog');
+        const path = await open({
+          title: "Seleccionar archivo XML de Rekordbox",
+          filters: [{ name: "Archivos XML", extensions: ["xml"] }],
+        });
+        if (path) {
+          void importRekordboxXml(path);
+          setMenuMsg(`Importando lista de reproducción: ${path}`);
+        }
+        return;
+      }
       default:
         setMenuMsg(`Menú: ${action} (pendiente de implementar)`);
     }

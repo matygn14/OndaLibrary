@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Track } from "../types/track";
-import { listTracks, importFolder, pickImportFolder } from "../api/library";
+import { listTracks, importFolder, pickImportFolder, importTrack, pickImportTrack } from "../api/library";
 
 // ===== Column registry =====
 
@@ -53,6 +53,10 @@ function fileType(p: string) {
   const i = p.lastIndexOf(".");
   return i > -1 ? p.slice(i + 1).toUpperCase() : "";
 }
+
+const AUDIO_EXTENSIONS = new Set([
+  "mp3", "flac", "ogg", "m4a", "aac", "wav", "opus",
+]);
 
 const COLUMNS: ColumnDef[] = [
   { key: "title", label: "Título", width: "1.8fr", defaultVisible: true, render: (t) => t.title ?? "" },
@@ -361,6 +365,53 @@ export default function Library() {
     }
   }, [search, refresh]);
 
+  // Import a single track (via menu "Importar pista" or dropping a track
+  // file onto the library).
+  const handleImportTrack = useCallback(async (path: string) => {
+    try {
+      await importTrack(path);
+      await refresh(search, false);
+    } catch (e) {
+      console.error("import track failed:", e);
+    }
+  }, [search, refresh]);
+
+  const handlePickImportTrack = useCallback(async () => {
+    try {
+      const path = await pickImportTrack();
+      if (!path) return;
+      await handleImportTrack(path);
+    } catch (e) {
+      console.error("pick track failed:", e);
+    }
+  }, [handleImportTrack]);
+
+  const handleDrop = useCallback(
+    (e: React.DragEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      const files = Array.from(e.dataTransfer.files);
+      const tracks = files.filter(
+        (f) => f.type.startsWith("audio/") || AUDIO_EXTENSIONS.has(f.name.split(".").pop()?.toLowerCase() ?? "")
+      );
+      if (tracks.length === 0) return;
+      // In Tauri webview, dropped files have a `path` property with the
+      // absolute file path. TypeScript doesn't know about it, so we cast.
+      const pending = tracks
+        .map((f) => (f as unknown as { path?: string }).path)
+        .filter((p): p is string => p != null);
+      pending.forEach((p) => void handleImportTrack(p));
+    },
+    [handleImportTrack]
+  );
+
+  const handleDragOver = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+  }, []);
+
+  const handleDragLeave = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+  }, []);
+
   const colByKey = useMemo(
     () => new Map(COLUMNS.map((c) => [c.key, c] as [string, ColumnDef])),
     []
@@ -401,9 +452,21 @@ export default function Library() {
         >
           {importing ? "Importando…" : "Importar carpeta…"}
         </button>
+        <button
+          className="library-btn"
+          onClick={() => void handlePickImportTrack()}
+          title="Importar pista"
+        >
+          {importing ? "Importando…" : "Importar pista…"}
+        </button>
       </div>
 
-      <div className="library-table">
+      <div
+        className="library-table"
+        onDrop={handleDrop}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+      >
         <div
           ref={headerRef}
           className="library-header"

@@ -109,3 +109,18 @@ export async function searchTracks(
 export function pickImportFolder(): Promise<string | null> {
   return invoke('pick_import_folder');
 }
+
+/** Open a native file picker for single track; returns the chosen path or null if cancelled. */
+export function pickImportTrack(): Promise<string | null> {
+  return invoke('pick_import_track');
+}
+
+/** Import a single track file */
+export async function importTrack(path: string): Promise<void> {
+  return invoke('import_track', { path });
+}
+
+/** Import Rekordbox XML file */
+export async function importRekordboxXml(path: string): Promise<void> {
+  return invoke('import_rekordbox_xml', { path });
+}

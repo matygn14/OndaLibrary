@@ -1,8 +1,8 @@
 //! Library-related Tauri commands
 
 use crate::library::Library;
-use crate::library::types::RekordboxImportResult;
 use crate::library::scanner::Scanner;
+use crate::library::types::RekordboxImportResult;
 use crate::library::types::{
     AnalysisData, CuePoint, ImportProgress, ImportResult, Page, PagedResult, Playlist, Track,
     TrackFilter, TrackWithAnalysis,
@@ -210,4 +210,64 @@ pub fn import_rekordbox_xml(
     library: State<'_, Library>,
 ) -> AppResult<RekordboxImportResult> {
     library.import_rekordbox_xml(&xml_path)
+}
+
+/// Import a single track file into the library
+#[tauri::command]
+pub async fn import_track(
+    path: String,
+    library: State<'_, Library>,
+    app_handle: tauri::AppHandle,
+) -> AppResult<Option<Track>> {
+    use tauri::Manager;
+
+    let config = app_handle.state::<crate::utils::config::AppConfig>();
+    let library_config = &config.library;
+
+    let library_base_path: Option<std::path::PathBuf> = library_config
+        .masterdb_path
+        .as_ref()
+        .map(|p| {
+            std::path::Path::new(p)
+                .parent()
+                .map(|parent| parent.to_path_buf())
+                .unwrap_or_default()
+        })
+        .or_else(|| {
+            directories::UserDirs::new().map(|dirs| {
+                dirs.document_dir()
+                    .map(|d| d.join("OndaLibrary"))
+                    .unwrap_or_default()
+            })
+        });
+
+    let copy_to_library = library_config.copy_to_library;
+    let keep_library_organized = library_config.keep_library_organized;
+
+    let track_repo = library.tracks().clone();
+    let path_buf = PathBuf::from(path);
+
+    let (result_tx, result_rx) = tokio::sync::oneshot::channel();
+
+    tokio::spawn(async move {
+        let mut scanner = Scanner::new(track_repo.clone());
+        scanner.set_library_options(library_base_path, copy_to_library, keep_library_organized);
+
+        let res = match scanner.scan_single_file(&path_buf).await {
+            Ok(Some(new_track)) => match track_repo.insert(&new_track) {
+                Ok(track_id) => track_repo.get(track_id),
+                Err(e) => Err(e),
+            },
+            Ok(None) => Ok(None),
+            Err(e) => Err(e),
+        };
+        let _ = result_tx.send(res);
+    });
+
+    match result_rx.await {
+        Ok(res) => res,
+        Err(_) => Err(crate::utils::error::AppError::Library(
+            crate::utils::error::LibraryError::ImportError("Import task was cancelled".into()),
+        )),
+    }
 }

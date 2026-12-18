@@ -328,3 +328,20 @@ pub async fn pick_import_folder(app: tauri::AppHandle) -> AppResult<Option<Strin
 
     Ok(path.map(|p| p.to_string()))
 }
+
+/// Open a native file dialog to select a single audio track to import into the library.
+/// Returns the selected file path.
+#[tauri::command]
+pub async fn pick_import_track(app: tauri::AppHandle) -> AppResult<Option<String>> {
+    let file = app
+        .dialog()
+        .file()
+        .set_title("Seleccionar pista de audio")
+        .add_filter(
+            "Archivos de audio",
+            &["mp3", "flac", "ogg", "m4a", "aac", "wav", "opus"],
+        )
+        .blocking_pick_file();
+
+    Ok(file.map(|p| p.to_string()))
+}

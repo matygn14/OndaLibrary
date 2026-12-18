@@ -8,8 +8,8 @@ use crate::library::repository::{PlaylistRepository, TrackRepository};
 use crate::library::types::{CueType, RekordboxImportResult};
 use crate::utils::error::{AppError, AppResult, LibraryError};
 use chrono::{NaiveDate, TimeZone, Utc};
-use quick_xml::events::{BytesStart, Event};
 use quick_xml::Reader;
+use quick_xml::events::{BytesStart, Event};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::HashMap;
 use std::io::BufReader;
@@ -28,8 +28,12 @@ pub fn import_rekordbox_xml(
     let mut result = RekordboxImportResult::default();
 
     // Parse the XML file
-    let file = std::fs::File::open(xml_path)
-        .map_err(|e| AppError::Library(LibraryError::ImportError(format!("Failed to open XML file: {}", e))))?;
+    let file = std::fs::File::open(xml_path).map_err(|e| {
+        AppError::Library(LibraryError::ImportError(format!(
+            "Failed to open XML file: {}",
+            e
+        )))
+    })?;
 
     let buf_reader = BufReader::new(file);
     let mut reader = Reader::from_reader(buf_reader);
@@ -76,7 +80,8 @@ pub fn import_rekordbox_xml(
                         in_playlists = true;
                     }
                     b"NODE" if in_playlists => {
-                        let (node_id, name, node_type, parent_id) = parse_node_element(&e, &node_stack, &mut next_node_id)?;
+                        let (node_id, name, node_type, parent_id) =
+                            parse_node_element(&e, &node_stack, &mut next_node_id)?;
                         if node_type == 1 {
                             // It's a playlist
                             playlists.push(RekordboxPlaylist {
@@ -95,10 +100,13 @@ pub fn import_rekordbox_xml(
                     }
                     b"TRACK" if in_playlists => {
                         // Track reference inside a playlist
-                        if let Some(track_key) = parse_track_ref_element(&e)? {
-                            if let Some(current_node) = node_stack.last().copied() {
-                                playlist_tracks.entry(current_node).or_default().push(track_key);
-                            }
+                        if let Some(track_key) = parse_track_ref_element(&e)?
+                            && let Some(current_node) = node_stack.last().copied()
+                        {
+                            playlist_tracks
+                                .entry(current_node)
+                                .or_default()
+                                .push(track_key);
                         }
                     }
                     _ => {}
@@ -141,7 +149,16 @@ pub fn import_rekordbox_xml(
     import_tracks(&tracks, &track_repo, &db_pool, &mut result)?;
 
     // Import playlists
-    import_playlists(&playlists, &playlist_tracks, &track_id_to_location, &location_to_track_id, &track_repo, &playlist_repo, &db_pool, &mut result)?;
+    import_playlists(
+        &playlists,
+        &playlist_tracks,
+        &track_id_to_location,
+        &location_to_track_id,
+        &track_repo,
+        &playlist_repo,
+        &db_pool,
+        &mut result,
+    )?;
 
     Ok(result)
 }
@@ -380,11 +397,18 @@ fn parse_track_ref_element(e: &BytesStart) -> AppResult<Option<u32>> {
 
 /// Convert file:// URL to local path
 fn location_to_path(location: &str) -> AppResult<PathBuf> {
-    let url = Url::parse(location)
-        .map_err(|e| AppError::Library(LibraryError::ImportError(format!("Invalid location URL: {}", e))))?;
+    let url = Url::parse(location).map_err(|e| {
+        AppError::Library(LibraryError::ImportError(format!(
+            "Invalid location URL: {}",
+            e
+        )))
+    })?;
 
     if url.scheme() != "file" {
-        return Err(AppError::Library(LibraryError::ImportError(format!("Non-file URL scheme: {}", location))));
+        return Err(AppError::Library(LibraryError::ImportError(format!(
+            "Non-file URL scheme: {}",
+            location
+        ))));
     }
 
     let path_str = url.path();
@@ -396,8 +420,12 @@ fn location_to_path(location: &str) -> AppResult<PathBuf> {
     };
 
     // URL decode
-    let decoded = urlencoding::decode(path)
-        .map_err(|e| AppError::Library(LibraryError::ImportError(format!("Failed to decode URL: {}", e))))?;
+    let decoded = urlencoding::decode(path).map_err(|e| {
+        AppError::Library(LibraryError::ImportError(format!(
+            "Failed to decode URL: {}",
+            e
+        )))
+    })?;
 
     Ok(PathBuf::from(decoded.as_ref()))
 }
@@ -433,22 +461,26 @@ fn import_tracks(
     )?;
 
     // First pass: insert tracks
-    for (_, rb_track) in tracks {
+    for rb_track in tracks.values() {
         let path = match location_to_path(&rb_track.location) {
             Ok(p) => p,
             Err(e) => {
-                result.errors.push(format!("Track {}: invalid location: {}", rb_track.name, e));
+                result
+                    .errors
+                    .push(format!("Track {}: invalid location: {}", rb_track.name, e));
                 result.tracks_failed += 1;
                 continue;
             }
         };
 
         // Check if track already exists (by path)
-        let existing: Option<i64> = conn.query_row(
-            "SELECT id FROM tracks WHERE path = ?",
-            params![path.to_string_lossy().to_string()],
-            |row| row.get(0),
-        ).optional()?;
+        let existing: Option<i64> = conn
+            .query_row(
+                "SELECT id FROM tracks WHERE path = ?",
+                params![path.to_string_lossy().to_string()],
+                |row| row.get(0),
+            )
+            .optional()?;
 
         if existing.is_some() {
             result.tracks_skipped += 1;
@@ -459,11 +491,16 @@ fn import_tracks(
         let hash = compute_file_hash(&path).unwrap_or_else(|_| Uuid::new_v4().to_string());
 
         // Parse dates
-        let date_added = parse_date(&rb_track.date_added).unwrap_or_else(|| Utc::now().timestamp_millis());
-        let date_modified = parse_date(&rb_track.date_modified).unwrap_or_else(|| Utc::now().timestamp_millis());
+        let date_added =
+            parse_date(&rb_track.date_added).unwrap_or_else(|| Utc::now().timestamp_millis());
+        let date_modified =
+            parse_date(&rb_track.date_modified).unwrap_or_else(|| Utc::now().timestamp_millis());
 
         // Duration in milliseconds
-        let duration_ms = rb_track.total_time.map(|t| (t * 1000.0) as i64).unwrap_or(0);
+        let duration_ms = rb_track
+            .total_time
+            .map(|t| (t * 1000.0) as i64)
+            .unwrap_or(0);
 
         // Sample rate
         let sample_rate = rb_track.sample_rate.map(|s| s as i32);
@@ -511,14 +548,14 @@ fn import_tracks(
             rating,
             None::<String>, // artwork
             rb_track.mix.clone(),
-            None::<i32>, // bit_depth
+            None::<i32>,    // bit_depth
             None::<String>, // message
             color,
             rb_track.grouping.clone(), // my_label
             rb_track.kind.clone(),     // attribute
-            None::<bool>, // preview
-            None::<bool>, // publish_track_info
-            None::<bool>, // dj_play
+            None::<bool>,              // preview
+            None::<bool>,              // publish_track_info
+            None::<bool>,              // dj_play
         ]) {
             Ok(_) => {
                 let track_id = conn.last_insert_rowid();
@@ -526,8 +563,16 @@ fn import_tracks(
 
                 // Import beatgrid (TEMPO data) as analysis
                 if !rb_track.tempos.is_empty() {
-                    if let Err(e) = import_beatgrid(&mut insert_analysis, track_id, &rb_track.tempos, rb_track.average_bpm) {
-                        result.errors.push(format!("Track {}: failed to import beatgrid: {}", rb_track.name, e));
+                    if let Err(e) = import_beatgrid(
+                        &mut insert_analysis,
+                        track_id,
+                        &rb_track.tempos,
+                        rb_track.average_bpm,
+                    ) {
+                        result.errors.push(format!(
+                            "Track {}: failed to import beatgrid: {}",
+                            rb_track.name, e
+                        ));
                     } else {
                         result.beatgrids_imported += 1;
                     }
@@ -535,15 +580,22 @@ fn import_tracks(
 
                 // Import cue points (POSITION_MARK data)
                 if !rb_track.position_marks.is_empty() {
-                    if let Err(e) = import_cue_points(&mut insert_cue, track_id, &rb_track.position_marks) {
-                        result.errors.push(format!("Track {}: failed to import cues: {}", rb_track.name, e));
+                    if let Err(e) =
+                        import_cue_points(&mut insert_cue, track_id, &rb_track.position_marks)
+                    {
+                        result.errors.push(format!(
+                            "Track {}: failed to import cues: {}",
+                            rb_track.name, e
+                        ));
                     } else {
                         result.cues_imported += rb_track.position_marks.len();
                     }
                 }
             }
             Err(e) => {
-                result.errors.push(format!("Track {}: failed to insert: {}", rb_track.name, e));
+                result
+                    .errors
+                    .push(format!("Track {}: failed to insert: {}", rb_track.name, e));
                 result.tracks_failed += 1;
             }
         }
@@ -611,20 +663,24 @@ fn import_beatgrid(
         beat_details,
     };
 
-    let beatgrid_json = serde_json::to_string(&beatgrid)
-        .map_err(|e| AppError::Library(LibraryError::ImportError(format!("Failed to serialize beatgrid: {}", e))))?;
+    let beatgrid_json = serde_json::to_string(&beatgrid).map_err(|e| {
+        AppError::Library(LibraryError::ImportError(format!(
+            "Failed to serialize beatgrid: {}",
+            e
+        )))
+    })?;
 
     let analyzed_at = Utc::now().timestamp_millis();
 
     stmt.execute(params![
         track_id,
         beatgrid.bpm,
-        0.9, // bpm_confidence
+        0.9,       // bpm_confidence
         "Unknown", // key - not available from TEMPO
-        0.0, // key_confidence
+        0.0,       // key_confidence
         beatgrid_json,
         -60.0, // loudness_lufs placeholder
-        -1.0, // loudness_true_peak placeholder
+        -1.0,  // loudness_true_peak placeholder
         analyzed_at,
     ])?;
 
@@ -672,6 +728,7 @@ fn import_cue_points(
 }
 
 /// Import playlists and their track associations
+#[allow(clippy::too_many_arguments)]
 fn import_playlists(
     playlists: &[RekordboxPlaylist],
     playlist_tracks: &HashMap<u32, Vec<u32>>,
@@ -689,7 +746,9 @@ fn import_playlists(
 
     // First, create all playlists (folders and playlists)
     for rb_playlist in playlists {
-        let parent_db_id = rb_playlist.parent_id.and_then(|pid| node_id_to_db_id.get(&pid).copied());
+        let parent_db_id = rb_playlist
+            .parent_id
+            .and_then(|pid| node_id_to_db_id.get(&pid).copied());
 
         match playlist_repo.create(&rb_playlist.name, parent_db_id) {
             Ok(db_id) => {
@@ -697,7 +756,10 @@ fn import_playlists(
                 result.playlists_imported += 1;
             }
             Err(e) => {
-                result.errors.push(format!("Failed to create playlist '{}': {}", rb_playlist.name, e));
+                result.errors.push(format!(
+                    "Failed to create playlist '{}': {}",
+                    rb_playlist.name, e
+                ));
             }
         }
     }
@@ -773,10 +835,13 @@ fn import_playlists(
                 }
             }
 
-            if !db_track_ids.is_empty() {
-                if let Err(e) = playlist_repo.add_tracks(db_playlist_id, &db_track_ids) {
-                    result.errors.push(format!("Failed to add tracks to playlist {}: {}", node_id, e));
-                }
+            if !db_track_ids.is_empty()
+                && let Err(e) = playlist_repo.add_tracks(db_playlist_id, &db_track_ids)
+            {
+                result.errors.push(format!(
+                    "Failed to add tracks to playlist {}: {}",
+                    node_id, e
+                ));
             }
         }
     }
@@ -798,10 +863,7 @@ fn parse_date(date_str: &Option<String>) -> Option<i64> {
 fn parse_time_signature(s: &str) -> (u8, u8) {
     let parts: Vec<&str> = s.split('/').collect();
     if parts.len() == 2 {
-        (
-            parts[0].parse().unwrap_or(4),
-            parts[1].parse().unwrap_or(4),
-        )
+        (parts[0].parse().unwrap_or(4), parts[1].parse().unwrap_or(4))
     } else {
         (4, 4)
     }

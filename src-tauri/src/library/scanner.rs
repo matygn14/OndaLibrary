@@ -102,6 +102,15 @@ impl Scanner {
         Ok(result)
     }
 
+    /// Scan a single audio file and import it. Returns the inserted track,
+    /// or None if it was skipped (duplicate or invalid).
+    pub async fn scan_single_file(
+        &self,
+        path: &Path,
+    ) -> AppResult<Option<crate::library::types::NewTrack>> {
+        self.process_file(path).await
+    }
+
     /// Process a single audio file: extract metadata, compute hash, check duplicates
     /// and optionally copy to library folder
     async fn process_file(&self, path: &Path) -> AppResult<Option<NewTrack>> {

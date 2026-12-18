@@ -78,6 +78,7 @@ pub fn run() {
             commands::library::delete_track,
             commands::library::search_tracks,
             commands::library::import_rekordbox_xml,
+            commands::library::import_track,
             // Analysis commands
             commands::analysis::analyze_track,
             commands::analysis::analyze_batch,
@@ -112,6 +113,7 @@ pub fn run() {
             commands::settings::set_masterdb_path,
             commands::settings::pick_masterdb_folder,
             commands::settings::pick_import_folder,
+            commands::settings::pick_import_track,
             commands::settings::set_copy_to_library,
             commands::settings::set_keep_library_organized,
         ])
