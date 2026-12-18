@@ -2,7 +2,8 @@ use crate::audio::decoder::decode_file;
 use crate::library::repository::TrackRepository;
 use crate::library::types::{ImportProgress, ImportResult, NewTrack};
 use crate::utils::error::{AppResult, LibraryError};
-use lofty::{Accessor, ItemKey, read_from_path};
+use base64::Engine;
+use lofty::{Accessor, ItemKey, PictureType, read_from_path};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -121,8 +122,9 @@ impl Scanner {
         let track_number = meta.track_number.unwrap_or(0) as u32;
 
         // Verify it's a valid audio file by attempting to decode header
-        let _ = decode_file(path, 44100)
+        let decoded = decode_file(path, 44100)
             .map_err(|_| LibraryError::InvalidAudioFile(path.display().to_string()))?;
+        let bit_depth = decoded.bit_depth;
 
         // Optionally copy file to library folder
         let dest_path = if self.copy_to_library && self.library_base_path.is_some() {
@@ -165,6 +167,17 @@ impl Scanner {
             release_date: meta.release_date,
             file_size: meta.file_size,
             created_date: meta.created_date,
+            rating: meta.rating,
+            artwork: meta.artwork,
+            mix_dj: meta.mix_dj,
+            bit_depth,
+            message: None,
+            color: None,
+            my_label: None,
+            attribute: None,
+            preview: None,
+            publish_track_info: None,
+            dj_play: None,
         }))
     }
 
@@ -337,6 +350,29 @@ async fn extract_metadata(path: &Path) -> AppResult<TaggedMetadata> {
     let track_number = get_num(&ItemKey::TrackNumber);
     let disc_number = get_num(&ItemKey::DiscNumber);
 
+    // Rating: Popularimeter (ID3 "POPM") or LawRating (Ogg "rate", 0-1000); normalize to 0-100
+    let rating = get_num(&ItemKey::Popularimeter)
+        .map(|r| (r * 20).min(100))
+        .or_else(|| get_num(&ItemKey::LawRating).map(|r| (r / 10).min(100)));
+
+    // Artwork: prefer the front cover picture, fall back to the first one;
+    // stored as a base64 data-URI so the UI can render it directly
+    let artwork = tag.as_ref().and_then(|t| {
+        let pictures = t.pictures();
+        let pic = pictures
+            .iter()
+            .find(|p| p.pic_type() == PictureType::CoverFront)
+            .or_else(|| pictures.first());
+        pic.map(|p| {
+            let mime = p.mime_type().as_str();
+            let mime = if mime.is_empty() { "image/jpeg" } else { mime };
+            let encoded = base64::engine::general_purpose::STANDARD.encode(p.data());
+            format!("data:{};base64,{}", mime, encoded)
+        })
+    });
+
+    let mix_dj = get_str(&ItemKey::MixDj);
+
     // Filesystem metadata: size and creation date (epoch seconds)
     let file_meta = std::fs::metadata(path)?;
     let file_size = Some(file_meta.len() as i64);
@@ -367,6 +403,9 @@ async fn extract_metadata(path: &Path) -> AppResult<TaggedMetadata> {
         release_date,
         file_size,
         created_date,
+        rating,
+        artwork,
+        mix_dj,
     })
 }
 
@@ -393,6 +432,9 @@ struct TaggedMetadata {
     release_date: Option<String>,
     file_size: Option<i64>,
     created_date: Option<i64>,
+    rating: Option<i32>,
+    artwork: Option<String>,
+    mix_dj: Option<String>,
 }
 
 /// Handle filesystem watch events
@@ -439,8 +481,9 @@ async fn process_single_file(repo: &TrackRepository, path: &Path) -> AppResult<O
 
     let meta = extract_metadata(path).await?;
 
-    let _ = decode_file(path, 44100)
+    let decoded = decode_file(path, 44100)
         .map_err(|_| LibraryError::InvalidAudioFile(path.display().to_string()))?;
+    let bit_depth = decoded.bit_depth;
 
     Ok(Some(NewTrack {
         path: path.to_path_buf(),
@@ -465,5 +508,16 @@ async fn process_single_file(repo: &TrackRepository, path: &Path) -> AppResult<O
         release_date: meta.release_date,
         file_size: meta.file_size,
         created_date: meta.created_date,
+        rating: meta.rating,
+        artwork: meta.artwork,
+        mix_dj: meta.mix_dj,
+        bit_depth,
+        message: None,
+        color: None,
+        my_label: None,
+        attribute: None,
+        preview: None,
+        publish_track_info: None,
+        dj_play: None,
     }))
 }

@@ -27,6 +27,19 @@ export interface Track {
   release_date: string | null;
   file_size: number | null;
   created_date: number | null;
+  // Additional categories: tag-sourced (populated at import) or app-state
+  // (populated as features land)
+  rating: number | null;
+  artwork: string | null;
+  mix_dj: string | null;
+  bit_depth: number | null;
+  message: string | null;
+  color: string | null;
+  my_label: string | null;
+  attribute: string | null;
+  preview: string | null;
+  publish_track_info: string | null;
+  dj_play: string | null;
 }
 
 export interface BeatGridBeat {

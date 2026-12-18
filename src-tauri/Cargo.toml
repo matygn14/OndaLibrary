@@ -47,6 +47,7 @@ notify = { version = "6", features = ["crossbeam-channel"] }
 lofty = "0.3"
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 walkdir = "3.1"
+base64 = "0.22"
 
 # Analysis
 rayon = "1.10"

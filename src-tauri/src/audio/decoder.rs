@@ -115,6 +115,7 @@ pub fn decode_file(path: &Path, target_sample_rate: u32) -> Result<DecodedTrack,
         duration_frames,
         duration_ms,
         data: final_samples,
+        bit_depth: codec_params.bits_per_sample.map(|b| b as i32),
     })
 }
 

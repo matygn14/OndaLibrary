@@ -511,6 +511,23 @@ body {
   white-space: nowrap;
 }
 
+.library-artwork {
+  width: 32px;
+  height: 32px;
+  object-fit: cover;
+  border-radius: 4px;
+  display: block;
+}
+
+.library-color-dot {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  vertical-align: middle;
+}
+
 .library-loadmore {
   display: block;
   margin: 12px auto;

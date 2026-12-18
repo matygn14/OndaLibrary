@@ -31,6 +31,18 @@ pub struct Track {
     pub release_date: Option<String>,
     pub file_size: Option<i64>,
     pub created_date: Option<i64>, // file creation time, unix epoch seconds
+    // Additional categories: tags where a standard key exists, app state otherwise
+    pub rating: Option<i32>,     // normalized 0-100
+    pub artwork: Option<String>, // data-URI (data:<mime>;base64,...)
+    pub mix_dj: Option<String>,
+    pub bit_depth: Option<i32>,
+    pub message: Option<String>,
+    pub color: Option<String>,
+    pub my_label: Option<String>,
+    pub attribute: Option<String>,
+    pub preview: Option<String>,
+    pub publish_track_info: Option<String>,
+    pub dj_play: Option<String>,
     pub date_added: DateTime<Utc>,
     pub date_modified: DateTime<Utc>,
 }
@@ -157,6 +169,17 @@ pub struct NewTrack {
     pub release_date: Option<String>,
     pub file_size: Option<i64>,
     pub created_date: Option<i64>,
+    pub rating: Option<i32>,
+    pub artwork: Option<String>,
+    pub mix_dj: Option<String>,
+    pub bit_depth: Option<i32>,
+    pub message: Option<String>,
+    pub color: Option<String>,
+    pub my_label: Option<String>,
+    pub attribute: Option<String>,
+    pub preview: Option<String>,
+    pub publish_track_info: Option<String>,
+    pub dj_play: Option<String>,
 }
 
 /// Progress reported during folder import

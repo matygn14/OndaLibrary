@@ -24,6 +24,7 @@ This file documents all external research, repositories, documents, and projects
 | Mezzanine | https://github.com/ochafik/mezzanine | MIT | Chroma feature extraction for key detection |
 | Rayon | https://github.com/rayon-rs/rayon | MIT/Apache-2.0 | Parallel analysis worker pool |
 | Lofty | https://github.com/james7132/lofty | MIT/Apache-2.0 | Audio metadata tag reading |
+| Base64 (Rust crate) | https://github.com/djc555/base64 | MIT/Apache-2.0 | Encoding artwork (cover art) images read from file tags into `data:` URIs for storage in the library DB |
 | Notify | https://github.com/notify-rs/notify | MIT/Apache-2.0 | Filesystem watching for library scanner |
 | Krumhansl-Schmuckler Key Finding Algorithm | https://en.wikipedia.org/wiki/Key_finding_algorithm | Public domain (algorithm) | Key detection implementation reference |
 | EBU R128 / ITU-R BS.1770 | https://tech.ebu.ch/loudness | ITU-R standard | Loudness measurement (LUFS) algorithm |

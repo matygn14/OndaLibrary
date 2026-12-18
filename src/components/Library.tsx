@@ -80,6 +80,18 @@ const COLUMNS: ColumnDef[] = [
   { key: "location", label: "Ubicación", width: "1.6fr", defaultVisible: false, render: (t) => dirname(t.path) },
   { key: "date_added", label: "Fecha añadida", width: "0.9fr", defaultVisible: true, render: (t) => formatDate(t.date_added) },
   { key: "created_date", label: "Fecha creada", width: "0.9fr", defaultVisible: false, render: (t) => formatDate(t.created_date) },
+  { key: "artwork", label: "Ilustración", width: "48px", defaultVisible: false, render: (t) => (t.artwork ? <img className="library-artwork" src={t.artwork} alt="" /> : "") },
+  { key: "rating", label: "Puntuación", width: "0.7fr", defaultVisible: false, render: (t) => (t.rating != null ? `${Math.round(t.rating)}/100` : "") },
+  { key: "mix_dj", label: "Mezclar nombres", width: "1.2fr", defaultVisible: false, render: (t) => t.mix_dj ?? "" },
+  { key: "bit_depth", label: "Tamaño muestreo", width: "1fr", defaultVisible: false, render: (t) => (t.bit_depth != null ? `${t.bit_depth}-bit` : "") },
+  { key: "message", label: "Mensaje", width: "1.2fr", defaultVisible: false, render: (t) => t.message ?? "" },
+  { key: "color", label: "Color", width: "0.7fr", defaultVisible: false, render: (t) => (t.color ? <span className="library-color-dot" style={{ backgroundColor: t.color }} title={t.color} /> : "") },
+  { key: "my_label", label: "Mi etiqueta", width: "1fr", defaultVisible: false, render: (t) => t.my_label ?? "" },
+  { key: "attribute", label: "Atributo", width: "1fr", defaultVisible: false, render: (t) => t.attribute ?? "" },
+  { key: "preview", label: "Vista previa", width: "1fr", defaultVisible: false, render: (t) => t.preview ?? "" },
+  { key: "hot_cue", label: "Hot Cue", width: "0.8fr", defaultVisible: false, render: () => "" /* populated from cue_points as that feature lands */ },
+  { key: "publish_track_info", label: "Publicar información de pista", width: "1.6fr", defaultVisible: false, render: (t) => t.publish_track_info ?? "" },
+  { key: "dj_play", label: "Reproducción de DJ", width: "1.2fr", defaultVisible: false, render: (t) => t.dj_play ?? "" },
 ];
 
 const DEFAULT_VISIBLE = COLUMNS.filter((c) => c.defaultVisible).map((c) => c.key);

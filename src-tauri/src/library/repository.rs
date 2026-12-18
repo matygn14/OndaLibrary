@@ -12,7 +12,8 @@ use std::sync::{Arc, Mutex};
 const TRACK_COLUMNS: &str = "id, path, hash, title, artist, album, genre, bpm, key, duration_ms, \
      sample_rate, channels, date_added, date_modified, bitrate, comment, composer, year, label, \
      track_number, disc_number, album_artist, remixer, original_artist, release_date, file_size, \
-     created_date";
+     created_date, rating, artwork, mix_dj, bit_depth, message, color, my_label, attribute, \
+     preview, publish_track_info, dj_play";
 
 /// Same column list with a `t.` alias prefix (for joined SELECTs).
 fn track_columns_t() -> String {
@@ -53,6 +54,17 @@ fn row_to_track(row: &Row) -> rusqlite::Result<Track> {
         release_date: row.get(24)?,
         file_size: row.get(25)?,
         created_date: row.get(26)?,
+        rating: row.get(27)?,
+        artwork: row.get(28)?,
+        mix_dj: row.get(29)?,
+        bit_depth: row.get(30)?,
+        message: row.get(31)?,
+        color: row.get(32)?,
+        my_label: row.get(33)?,
+        attribute: row.get(34)?,
+        preview: row.get(35)?,
+        publish_track_info: row.get(36)?,
+        dj_play: row.get(37)?,
         date_added: Utc
             .timestamp_millis_opt(date_added_ts)
             .single()
@@ -221,8 +233,11 @@ impl TrackRepository {
         conn.execute(
             "INSERT INTO tracks (path, hash, title, artist, album, genre, duration_ms, sample_rate, channels, bitrate,
                 date_added, date_modified, comment, composer, year, label, track_number, disc_number,
-                album_artist, remixer, original_artist, release_date, file_size, created_date)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                album_artist, remixer, original_artist, release_date, file_size, created_date,
+                rating, artwork, mix_dj, bit_depth, message, color, my_label, attribute, preview,
+                publish_track_info, dj_play)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             params![
                 track.path.display().to_string(),
                 track.hash,
@@ -247,7 +262,18 @@ impl TrackRepository {
                 track.original_artist,
                 track.release_date,
                 track.file_size,
-                track.created_date
+                track.created_date,
+                track.rating,
+                track.artwork,
+                track.mix_dj,
+                track.bit_depth,
+                track.message,
+                track.color,
+                track.my_label,
+                track.attribute,
+                track.preview,
+                track.publish_track_info,
+                track.dj_play
             ],
         )?;
         Ok(conn.last_insert_rowid())
@@ -260,7 +286,9 @@ impl TrackRepository {
         conn.execute(
             "UPDATE tracks SET title = ?, artist = ?, album = ?, genre = ?, bpm = ?, key = ?,
                 comment = ?, composer = ?, year = ?, label = ?, track_number = ?, disc_number = ?,
-                album_artist = ?, remixer = ?, original_artist = ?, release_date = ?, date_modified = ?
+                album_artist = ?, remixer = ?, original_artist = ?, release_date = ?,
+                rating = ?, artwork = ?, mix_dj = ?, message = ?, color = ?, my_label = ?,
+                attribute = ?, preview = ?, publish_track_info = ?, dj_play = ?, date_modified = ?
              WHERE id = ?",
             params![
                 track.title,
@@ -279,6 +307,16 @@ impl TrackRepository {
                 track.remixer,
                 track.original_artist,
                 track.release_date,
+                track.rating,
+                track.artwork,
+                track.mix_dj,
+                track.message,
+                track.color,
+                track.my_label,
+                track.attribute,
+                track.preview,
+                track.publish_track_info,
+                track.dj_play,
                 now,
                 track.id
             ],
@@ -408,11 +446,10 @@ impl TrackRepository {
     /// Get track by hash (for duplicate detection)
     pub fn get_by_hash(&self, hash: &str) -> AppResult<Option<Track>> {
         let conn = self.pool.lock().unwrap();
-        let track = conn.query_row(
-            "SELECT id, path, hash, title, artist, album, genre, bpm, key, duration_ms, sample_rate, channels, date_added, date_modified, bitrate FROM tracks WHERE hash = ?",
-            params![hash],
-            row_to_track,
-        ).optional()?;
+        let sql = format!("SELECT {} FROM tracks WHERE hash = ?", TRACK_COLUMNS);
+        let track = conn
+            .query_row(&sql, params![hash], row_to_track)
+            .optional()?;
         Ok(track)
     }
 }

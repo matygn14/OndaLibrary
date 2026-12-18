@@ -43,7 +43,8 @@ pub struct DecodedTrack {
     pub channels: u16,
     pub duration_frames: u64,
     pub duration_ms: u64,
-    pub data: Vec<f32>, // Interleaved samples
+    pub data: Vec<f32>,         // Interleaved samples
+    pub bit_depth: Option<i32>, // Source bit depth (e.g., 16, 24), when known
 }
 
 /// Preview player handle - tracks playback state
