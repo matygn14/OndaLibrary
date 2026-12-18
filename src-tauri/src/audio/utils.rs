@@ -74,10 +74,12 @@ pub fn convert_to_mono_general(audio: &[f32], channels: u16) -> Vec<f32> {
 
 /// Verify an audio file is valid by probing its header only (no full decode)
 pub fn verify_audio_file(path: &std::path::Path) -> AppResult<()> {
-    let file = std::fs::File::open(path)
-        .map_err(|e| AppError::Audio(crate::utils::error::AudioError::DecoderError(format!(
-            "Failed to open file: {}", e
-        ))))?;
+    let file = std::fs::File::open(path).map_err(|e| {
+        AppError::Audio(crate::utils::error::AudioError::DecoderError(format!(
+            "Failed to open file: {}",
+            e
+        )))
+    })?;
 
     let mss = symphonia::core::io::MediaSourceStream::new(Box::new(file), Default::default());
     let hint = symphonia::core::probe::Hint::new();
@@ -89,13 +91,13 @@ pub fn verify_audio_file(path: &std::path::Path) -> AppResult<()> {
             &symphonia::core::formats::FormatOptions::default(),
             &symphonia::core::meta::MetadataOptions::default(),
         )
-        .map_err(|e| AppError::Audio(crate::utils::error::AudioError::DecoderError(format!(
-            "Format probe failed: {}", e
-        ))))?;
+        .map_err(|e| {
+            AppError::Audio(crate::utils::error::AudioError::DecoderError(format!(
+                "Format probe failed: {}",
+                e
+            )))
+        })?;
 
-    // Check that there's at least one supported audio track
-    // Note: We can't easily access the format after the probe without keeping it alive,
-    // so we just verify the probe succeeded. The actual decode will validate further.
     Ok(())
 }
 

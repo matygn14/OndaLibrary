@@ -128,7 +128,12 @@ pub fn detect_key(
     // Resample if needed
     let audio = if decoded.sample_rate != config.sample_rate {
         handle.set_progress(0.2);
-        resample_audio(decoded.data, decoded.sample_rate, config.sample_rate, decoded.channels)?
+        resample_audio(
+            decoded.data,
+            decoded.sample_rate,
+            config.sample_rate,
+            decoded.channels,
+        )?
     } else {
         decoded.data
     };

@@ -72,7 +72,12 @@ pub fn measure_loudness(
     // Resample if needed
     let audio = if decoded.sample_rate != config.sample_rate {
         handle.set_progress(0.2);
-        resample_audio(decoded.data, decoded.sample_rate, config.sample_rate, decoded.channels)?
+        resample_audio(
+            decoded.data,
+            decoded.sample_rate,
+            config.sample_rate,
+            decoded.channels,
+        )?
     } else {
         decoded.data
     };
@@ -169,8 +174,7 @@ pub fn measure_loudness_from_audio(
     }
 
     // Calculate momentary loudness (400ms window)
-    let momentary =
-        compute_momentary_loudness(&k_weighted, sample_rate, config.channel_config);
+    let momentary = compute_momentary_loudness(&k_weighted, sample_rate, config.channel_config);
 
     if handle.is_cancelled() {
         return Err(AppError::Analysis(
@@ -179,12 +183,10 @@ pub fn measure_loudness_from_audio(
     }
 
     // Calculate short-term loudness (3s window)
-    let short_term =
-        compute_short_term_loudness(&k_weighted, sample_rate, config.channel_config);
+    let short_term = compute_short_term_loudness(&k_weighted, sample_rate, config.channel_config);
 
     // Calculate integrated loudness (gated)
-    let integrated =
-        compute_integrated_loudness(&k_weighted, sample_rate, config.channel_config);
+    let integrated = compute_integrated_loudness(&k_weighted, sample_rate, config.channel_config);
 
     // Calculate true peak
     let true_peak = compute_true_peak(&channels_for_true_peak, sample_rate);

@@ -3,7 +3,7 @@ use crate::library::repository::TrackRepository;
 use crate::library::types::{ImportProgress, ImportResult, NewTrack};
 use crate::utils::error::{AppResult, LibraryError};
 use base64::Engine;
-use lofty::{Accessor, ItemKey, PictureType, read_from_path};
+use lofty::{Accessor, ItemKey, PictureType};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -122,6 +122,10 @@ impl Scanner {
             return Ok(None); // Already exists, skip
         }
 
+        // Verify it's a valid audio file by reading header only (no full decode)
+        verify_audio_file(path)
+            .map_err(|_e| LibraryError::InvalidAudioFile(path.display().to_string()))?;
+
         // Extract metadata from tags
         let meta = extract_metadata(path).await?;
         let title = meta.title.clone();
@@ -130,9 +134,6 @@ impl Scanner {
         let genre = meta.genre.clone();
         let track_number = meta.track_number.unwrap_or(0) as u32;
 
-        // Verify it's a valid audio file by reading header only (no full decode)
-        verify_audio_file(path)
-            .map_err(|_| LibraryError::InvalidAudioFile(path.display().to_string()))?;
         // Bit depth not available from header-only probe; will be filled during full analysis if needed
         let bit_depth: Option<i32> = None;
 
@@ -307,13 +308,26 @@ fn compute_file_hash(path: &Path) -> AppResult<String> {
         hasher.update(&buffer[..n]);
     }
 
-    Ok(format!("{:016x}", hasher.digest()))
+    let hash = format!("{:016x}", hasher.digest());
+    Ok(hash)
 }
 
 /// Extract metadata from audio file using lofty
 async fn extract_metadata(path: &Path) -> AppResult<TaggedMetadata> {
-    let tagged_file =
-        read_from_path(path, true).map_err(|e| LibraryError::MetadataError(e.to_string()))?;
+    use lofty::read_from;
+    use std::fs::File;
+
+    let mut file = File::open(path).map_err(|e| {
+        LibraryError::MetadataError(format!("Failed to open file for metadata: {}", e))
+    })?;
+
+    let tagged_file = read_from(&mut file, true).map_err(|e| {
+        LibraryError::MetadataError(format!(
+            "Failed to read metadata from '{}': {}",
+            path.display(),
+            e
+        ))
+    })?;
 
     let props = tagged_file.properties();
     let duration_ms = props.duration().as_millis() as u64;

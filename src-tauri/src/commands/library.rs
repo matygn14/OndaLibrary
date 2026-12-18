@@ -11,6 +11,73 @@ use crate::utils::error::AppResult;
 use std::path::PathBuf;
 use tauri::{Emitter, State};
 
+/// Normalize a path received from Tauri dialog on Windows.
+/// Handles file:// URLs, percent-encoding, and extended-length paths.
+fn normalize_windows_path(path: &str) -> String {
+    let mut normalized = path.to_string();
+
+    // Handle file:// URL scheme
+    if normalized.starts_with("file://") {
+        // Remove file:// prefix
+        normalized = normalized["file://".len()..].to_string();
+
+        // On Windows, file:// URLs can be:
+        // file:///C:/path (3 slashes) -> C:/path
+        // file://localhost/C:/path -> C:/path
+        if normalized.starts_with('/') {
+            // Remove leading slash for Windows absolute paths
+            normalized = normalized[1..].to_string();
+        }
+        if normalized.starts_with("localhost/") {
+            normalized = normalized["localhost/".len()..].to_string();
+        }
+    }
+
+    // Percent-decode (handle spaces as %20, etc.)
+    normalized = percent_decode(&normalized);
+
+    // Replace forward slashes with backslashes on Windows
+    #[cfg(windows)]
+    {
+        normalized = normalized.replace('/', "\\");
+    }
+
+    // Handle Windows extended-length path prefix (\\?\)
+    // Not adding it automatically since the path might already work without it
+
+    normalized
+}
+
+/// Simple percent-decoding for URL-encoded paths
+fn percent_decode(s: &str) -> String {
+    let mut result = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+
+    while let Some(c) = chars.next() {
+        if c == '%' {
+            let hex1 = chars.next();
+            let hex2 = chars.next();
+            if let (Some(h1), Some(h2)) = (hex1, hex2)
+                && let Ok(byte) = u8::from_str_radix(&format!("{}{}", h1, h2), 16)
+            {
+                result.push(byte as char);
+                continue;
+            }
+            // If decoding failed, keep the original % and continue
+            result.push('%');
+            if let Some(h1) = hex1 {
+                result.push(h1);
+            }
+            if let Some(h2) = hex2 {
+                result.push(h2);
+            }
+        } else {
+            result.push(c);
+        }
+    }
+    result
+}
+
 // ===== Track Commands =====
 
 /// List tracks with filtering and pagination
@@ -220,6 +287,7 @@ pub async fn import_track(
     app_handle: tauri::AppHandle,
 ) -> AppResult<Option<Track>> {
     use tauri::Manager;
+    let normalized_path = normalize_windows_path(&path);
 
     let config = app_handle.state::<crate::utils::config::AppConfig>();
     let library_config = &config.library;
@@ -245,7 +313,7 @@ pub async fn import_track(
     let keep_library_organized = library_config.keep_library_organized;
 
     let track_repo = library.tracks().clone();
-    let path_buf = PathBuf::from(path);
+    let path_buf = PathBuf::from(&normalized_path);
 
     let (result_tx, result_rx) = tokio::sync::oneshot::channel();
 

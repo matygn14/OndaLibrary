@@ -247,7 +247,12 @@ fn run_analysis_job(
     // Resample if needed (file might have different sample rate)
     let audio = if decoded.sample_rate != target_sample_rate {
         handle.set_progress(0.2);
-        resample_audio(decoded.data, decoded.sample_rate, target_sample_rate, decoded.channels)?
+        resample_audio(
+            decoded.data,
+            decoded.sample_rate,
+            target_sample_rate,
+            decoded.channels,
+        )?
     } else {
         decoded.data
     };
@@ -266,12 +271,8 @@ fn run_analysis_job(
     // Run BPM detection with detailed onsets for beatgrid (uses pre-decoded mono audio)
     handle.set_progress(0.3);
     handle.set_stage(AnalysisStage::ComputingOnsets);
-    let bpm_result: BpmResult = detect_bpm_detailed_from_audio(
-        &mono,
-        target_sample_rate,
-        &config.into(),
-        &handle,
-    )?;
+    let bpm_result: BpmResult =
+        detect_bpm_detailed_from_audio(&mono, target_sample_rate, &config.into(), &handle)?;
 
     if handle.is_cancelled() {
         return Err(AppError::Analysis(AnalysisError::Cancelled));

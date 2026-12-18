@@ -2,7 +2,7 @@
 
 use crate::analysis::types::{AnalysisHandle, AnalysisStage};
 use crate::audio::decoder::decode_file;
-use crate::audio::utils::{resample_audio, convert_to_mono};
+use crate::audio::utils::{convert_to_mono, resample_audio};
 use crate::utils::error::{AppError, AppResult};
 use std::collections::VecDeque;
 
@@ -74,7 +74,12 @@ pub fn detect_bpm_detailed(
     // Resample to analysis sample rate if needed
     let audio = if decoded.sample_rate != config.sample_rate {
         handle.set_progress(0.3);
-        resample_audio(decoded.data, decoded.sample_rate, config.sample_rate, decoded.channels)?
+        resample_audio(
+            decoded.data,
+            decoded.sample_rate,
+            config.sample_rate,
+            decoded.channels,
+        )?
     } else {
         decoded.data
     };
@@ -166,7 +171,6 @@ pub fn detect_bpm_detailed_from_audio(
         beat_tempos,
     })
 }
-
 
 /// Detect onsets using a real FFT + half-wave-rectified spectral flux with
 /// an adaptive local threshold (mean + k·std of recent flux history), like
