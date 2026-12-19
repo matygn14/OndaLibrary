@@ -503,10 +503,45 @@ body {
 }
 
 .library-header-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
   cursor: grab;
   padding: 0 4px;
   border-radius: 4px;
   touch-action: none;
+}
+
+/* Línea que separa esta columna de la siguiente (excepto en la última). */
+.library-header-cell:not(:last-child) {
+  border-right: 1px solid var(--border);
+}
+
+/* El texto del encabezado se recorta al ancho de la columna: si lo
+   supera, no se muestra (sin elipsis). */
+
+.library-header-cell-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* Asa para redimensionar la columna: tira invisible de 6px en el borde
+   derecho de la celda del encabezado; la línea divisoria la pinta el
+   border-right de la celda. */
+.library-header-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 6px;
+  cursor: col-resize;
+  border-radius: 0 4px 4px 0;
+}
+
+.library-header-resize:hover {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 .library-header-cell:active {
@@ -532,6 +567,12 @@ body {
   pointer-events: none;
 }
 
+/* Línea divisoria entre columnas en las filas, alineada con la del
+   encabezado; algo más tenue para no saturar la grilla. */
+.library-cell:not(:last-child) {
+  border-right: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+}
+
 .library-row {
   display: grid;
   padding: 6px 14px;
@@ -548,7 +589,6 @@ body {
 
 .library-cell {
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 

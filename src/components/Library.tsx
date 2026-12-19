@@ -107,7 +107,44 @@ const COLUMNS: ColumnDef[] = [
 
 const DEFAULT_VISIBLE = COLUMNS.filter((c) => c.defaultVisible).map((c) => c.key);
 const LS_KEY = "ondalibrary.visibleColumns";
+const COL_WIDTHS_KEY = "ondalibrary.columnWidths";
 const REMOVE_CHOICE_KEY = "ondalibrary.removeCollectionChoice";
+
+/** Minimum width a column can be dragged to, in px. */
+const MIN_COL_WIDTH = 40;
+
+/**
+ * Pixel baseline for a column the user has not resized yet. The registry
+ * stores CSS grid tracks ("1.8fr", "48px"); for a fixed-width, resizable
+ * grid every track must be in px, so fr values are mapped to a pixel
+ * baseline.
+ */
+function defaultColWidthPx(width: string): number {
+  const asPx = parseInt(width, 10);
+  if (width.endsWith("px") && Number.isFinite(asPx)) return asPx;
+  const fr = Number.parseFloat(width);
+  return Number.isFinite(fr) ? Math.round(fr * 90 + 30) : 120;
+}
+
+/** Per-column user-chosen widths, in px. */
+function loadColWidths(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(COL_WIDTHS_KEY);
+    if (!raw) return {};
+    const stored: unknown = JSON.parse(raw);
+    if (typeof stored !== "object" || stored === null) return {};
+    const known = new Set(COLUMNS.map((c) => c.key));
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(stored)) {
+      if (known.has(k) && typeof v === "number" && Number.isFinite(v) && v > 0) {
+        out[k] = Math.max(MIN_COL_WIDTH, Math.round(v));
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
 
 /**
  * Read the remembered "¿eliminar también el archivo?" choice for
@@ -242,6 +279,7 @@ export default function Library() {
   const [loading, setLoading] = useState(false);
   const [importing, setImporting] = useState(false);
   const [visible, setVisible] = useState<string[]>(loadVisible);
+  const [colWidths, setColWidths] = useState<Record<string, number>>(loadColWidths);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [trackMenu, setTrackMenu] = useState<TrackMenuState | null>(null);
   const [pendingRemoval, setPendingRemoval] = useState<Track | null>(null);
@@ -279,6 +317,22 @@ export default function Library() {
       // localStorage unavailable — ignore
     }
   }, [visible]);
+
+  // Persist user-resized column widths
+  useEffect(() => {
+    try {
+      localStorage.setItem(COL_WIDTHS_KEY, JSON.stringify(colWidths));
+    } catch {
+      // localStorage unavailable — ignore
+    }
+  }, [colWidths]);
+
+  const setColumnWidth = useCallback((key: string, px: number) => {
+    setColWidths((w) => ({
+      ...w,
+      [key]: Math.max(MIN_COL_WIDTH, Math.round(px)),
+    }));
+  }, []);
 
   const onToggleColumn = useCallback((key: string) => {
     setVisible((v) =>
@@ -378,6 +432,42 @@ export default function Library() {
       window.addEventListener("blur", onUp);
     },
     []
+  );
+
+  // Resize a column by dragging the divider on the right edge of its
+  // header cell. Same document-level mousemove/mouseup pattern as
+  // startDrag: pointer capture and HTML5 DnD are unreliable in the Tauri
+  // webview on Windows.
+  const startResize = useCallback(
+    (e: React.MouseEvent<HTMLSpanElement>) => {
+      if (e.button !== 0) return;
+      const cell = (e.target as HTMLElement).closest(
+        ".library-header-cell"
+      ) as HTMLElement | null;
+      const key = cell?.dataset.col;
+      if (!cell || !key) return;
+      // Don't let the click reach the cell's own handler (reorder drag)
+      e.preventDefault();
+      e.stopPropagation();
+
+      const startRect = cell.getBoundingClientRect();
+      const startWidth = startRect.width;
+      const startX = e.clientX;
+
+      const onMove = (ev: MouseEvent) => {
+        setColumnWidth(key, startWidth + (ev.clientX - startX));
+      };
+      const onUp = () => {
+        document.removeEventListener("mousemove", onMove);
+        document.removeEventListener("mouseup", onUp);
+        window.removeEventListener("blur", onUp);
+      };
+
+      document.addEventListener("mousemove", onMove);
+      document.addEventListener("mouseup", onUp);
+      window.addEventListener("blur", onUp);
+    },
+    [setColumnWidth]
   );
 
   const openMenu = useCallback((e: React.MouseEvent) => {
@@ -541,9 +631,14 @@ export default function Library() {
         .filter((c): c is ColumnDef => c !== undefined),
     [visible, colByKey]
   );
+  // Fixed pixel tracks: user-resized widths win, otherwise the registry's
+  // default converted to px.
   const gridTemplate = useMemo(
-    () => visibleCols.map((c) => c.width).join(" "),
-    [visibleCols]
+    () =>
+      visibleCols
+        .map((c) => `${colWidths[c.key] ?? defaultColWidthPx(c.width)}px`)
+        .join(" "),
+    [visibleCols, colWidths]
   );
 
   return (
@@ -598,7 +693,14 @@ export default function Library() {
               }
               title="Arrastrá para reordenar"
             >
-              {c.label}
+              <span className="library-header-cell-label">{c.label}</span>
+              <span
+                className="library-header-resize"
+                onMouseDown={startResize}
+                title="Arrastrá para redimensionar"
+                aria-label={`Redimensionar columna ${c.label}`}
+                role="separator"
+              />
             </span>
           ))}
           {dragKey && dropHintX != null && (
