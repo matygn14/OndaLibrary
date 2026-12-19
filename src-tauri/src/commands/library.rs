@@ -260,6 +260,17 @@ pub fn delete_track(id: i64, library: State<'_, Library>) -> AppResult<()> {
     library.delete_track(id)
 }
 
+/// Remove a track from the collection: always drops the library record, and
+/// when `also_delete_file` is set, also deletes the audio file from disk.
+#[tauri::command]
+pub fn remove_track_from_collection(
+    id: i64,
+    also_delete_file: bool,
+    library: State<'_, Library>,
+) -> AppResult<()> {
+    library.remove_track(id, also_delete_file)
+}
+
 /// Search tracks using FTS5
 #[tauri::command]
 pub fn search_tracks(

@@ -15,7 +15,7 @@ use crate::library::types::{
     AnalysisData, CuePoint, ExportJob, ImportProgress, ImportResult, Page, PagedResult, Playlist,
     Track, TrackFilter, TrackWithAnalysis,
 };
-use crate::utils::error::{AppResult, LibraryError};
+use crate::utils::error::{AppError, AppResult, LibraryError};
 use rusqlite::Connection;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -169,6 +169,33 @@ impl Library {
     /// Delete a track from library
     pub fn delete_track(&self, id: i64) -> AppResult<()> {
         self.track_repo.delete(id)
+    }
+
+    /// Delete a track's audio file from disk.
+    ///
+    /// Looks the track up to resolve its path; if the track no longer exists
+    /// or the file is already gone, this is a no-op (the UI only asks for the
+    /// file removal right before the DB row is deleted, but either can fail).
+    pub fn delete_track_file(&self, id: i64) -> AppResult<()> {
+        let Some(track) = self.get_track(id)? else {
+            return Ok(());
+        };
+        let path = std::path::Path::new(&track.path);
+        match std::fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(AppError::Library(LibraryError::InvalidPath(
+                format!("{}: {}", track.path, e),
+            ))),
+        }
+    }
+
+    /// Remove a track from the library (DB row + optional file on disk)
+    pub fn remove_track(&self, id: i64, also_delete_file: bool) -> AppResult<()> {
+        if also_delete_file {
+            self.delete_track_file(id)?;
+        }
+        self.delete_track(id)
     }
 
     /// Search tracks using FTS5

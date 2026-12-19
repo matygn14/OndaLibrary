@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Track } from "../types/track";
-import { listTracks, importFolder, pickImportFolder, importTrack, pickImportTrack } from "../api/library";
+import { listTracks, importFolder, pickImportFolder, importTrack, pickImportTrack, removeTrackFromCollection } from "../api/library";
 import TrackContextMenu, { type TrackMenuState } from "./TrackContextMenu";
+import ConfirmDialog from "./ConfirmDialog";
 
 // ===== Column registry =====
 
@@ -101,6 +102,39 @@ const COLUMNS: ColumnDef[] = [
 
 const DEFAULT_VISIBLE = COLUMNS.filter((c) => c.defaultVisible).map((c) => c.key);
 const LS_KEY = "ondalibrary.visibleColumns";
+const REMOVE_CHOICE_KEY = "ondalibrary.removeCollectionChoice";
+
+/**
+ * Read the remembered "¿eliminar también el archivo?" choice for
+ * "Quitar de la colección". `true` = delete the file too, `false` = keep it,
+ * `null` = no stored answer (must ask the user).
+ */
+function readRemoveChoice(): boolean | null {
+  try {
+    const raw = localStorage.getItem(REMOVE_CHOICE_KEY);
+    if (raw === "1") return true;
+    if (raw === "0") return false;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Persist (or clear) the remembered choice. When `remember` is false any
+ * previously stored answer is forgotten so the next removal asks again.
+ */
+function storeRemoveChoice(deleteFile: boolean, remember: boolean): void {
+  try {
+    if (remember) {
+      localStorage.setItem(REMOVE_CHOICE_KEY, deleteFile ? "1" : "0");
+    } else {
+      localStorage.removeItem(REMOVE_CHOICE_KEY);
+    }
+  } catch {
+    // localStorage unavailable — ignore
+  }
+}
 
 function loadVisible(): string[] {
   try {
@@ -205,6 +239,7 @@ export default function Library() {
   const [visible, setVisible] = useState<string[]>(loadVisible);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [trackMenu, setTrackMenu] = useState<TrackMenuState | null>(null);
+  const [pendingRemoval, setPendingRemoval] = useState<Track | null>(null);
   const loadedCountRef = useRef(0);
 
   useEffect(() => {
@@ -400,6 +435,51 @@ export default function Library() {
     }
   }, [handleImportTrack]);
 
+  // ===== "Quitar de la colección" =====
+  // The user's answer to "¿eliminar también el archivo?" is remembered in
+  // localStorage so the next removal applies it without asking again.
+
+  const applyRemoval = useCallback(
+    async (track: Track, alsoDeleteFile: boolean) => {
+      try {
+        await removeTrackFromCollection(track.id, alsoDeleteFile);
+        await refresh(search, false);
+      } catch (e) {
+        console.error("remove from collection failed:", e);
+      }
+    },
+    [refresh, search]
+  );
+
+  const requestRemoveFromCollection = useCallback(
+    (track: Track) => {
+      const remembered = readRemoveChoice();
+      if (remembered == null) {
+        // No stored answer: ask the user, optionally remembering the choice
+        setPendingRemoval(track);
+        return;
+      }
+      // Answer already remembered: apply it directly, no dialog
+      void applyRemoval(track, remembered);
+    },
+    [applyRemoval]
+  );
+
+  const handleRemoveConfirm = useCallback(
+    (deleteFile: boolean, remember: boolean) => {
+      const track = pendingRemoval;
+      setPendingRemoval(null);
+      if (!track) return;
+      storeRemoveChoice(deleteFile, remember);
+      void applyRemoval(track, deleteFile);
+    },
+    [pendingRemoval, applyRemoval]
+  );
+
+  const handleRemoveCancel = useCallback(() => {
+    setPendingRemoval(null);
+  }, []);
+
   const handleDrop = useCallback(
     (e: React.DragEvent<HTMLDivElement>) => {
       e.preventDefault();
@@ -564,6 +644,22 @@ export default function Library() {
           y={trackMenu.y}
           track={trackMenu.track}
           onClose={() => setTrackMenu(null)}
+          onRemoveFromCollection={(t) => {
+            setTrackMenu(null);
+            requestRemoveFromCollection(t);
+          }}
+        />
+      )}
+
+      {pendingRemoval && (
+        <ConfirmDialog
+          title="Quitar de la colección"
+          body={`Se quitará «${pendingRemoval.title ?? pendingRemoval.path.split(/[\\/]/).filter(Boolean).pop() ?? pendingRemoval.path}» de la colección. ¿Eliminar también el archivo del disco?`}
+          confirmLabel="Sí"
+          cancelLabel="No"
+          rememberLabel="No volver a preguntar"
+          onConfirm={handleRemoveConfirm}
+          onCancel={handleRemoveCancel}
         />
       )}
     </section>

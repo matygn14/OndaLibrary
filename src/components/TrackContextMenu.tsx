@@ -3,15 +3,21 @@ import type { Track } from "../types/track";
 
 // ===== Menu model =====
 // The items mirror the Rekordbox-style track context menu (see screenshot).
-// Actions are NOT implemented yet: clicking an enabled item only closes the
-// menu. Disabled items are rendered greyed-out and do nothing.
+// Most items are not wired to actions yet: clicking an enabled item only
+// closes the menu. Disabled items are rendered greyed-out and do nothing.
 //
 // `hasSubmenu` items show a right-pointing arrow; the actual submenu content
 // will be added when the corresponding feature lands.
+//
+// "Quitar de la colección" is special: when `onRemoveFromCollection` is
+// provided it becomes enabled and triggers that handler instead of a plain
+// close.
 
 type TrackMenuItem =
   | { type: "item"; label: string; disabled?: boolean; hasSubmenu?: boolean }
   | { type: "separator" };
+
+const REMOVE_FROM_COLLECTION = "Quitar de la colección";
 
 const TRACK_MENU_ITEMS: TrackMenuItem[] = [
   { type: "item", label: "Cargar", hasSubmenu: true },
@@ -35,7 +41,7 @@ const TRACK_MENU_ITEMS: TrackMenuItem[] = [
   { type: "item", label: "Ordenar Hot Cues por tiempo" },
   { type: "separator" },
   { type: "item", label: "Quitar de playlist", disabled: true },
-  { type: "item", label: "Quitar de la colección", disabled: true },
+  { type: "item", label: REMOVE_FROM_COLLECTION },
   { type: "item", label: "Quitar del historial", disabled: true },
   { type: "separator" },
   { type: "item", label: "Mostrar información" },
@@ -58,11 +64,14 @@ export default function TrackContextMenu({
   y,
   track,
   onClose,
+  onRemoveFromCollection,
 }: {
   x: number;
   y: number;
   track: Track;
   onClose: () => void;
+  /** Enables "Quitar de la colección"; when omitted the item is disabled. */
+  onRemoveFromCollection?: (track: Track) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
 
@@ -158,7 +167,15 @@ export default function TrackContextMenu({
               "tctx-item" + (item.disabled ? " tctx-item--disabled" : "")
             }
             disabled={item.disabled}
-            onClick={onClose}
+            onClick={() => {
+              if (
+                item.label === REMOVE_FROM_COLLECTION &&
+                onRemoveFromCollection
+              ) {
+                onRemoveFromCollection(track);
+              }
+              onClose();
+            }}
           >
             <span className="tctx-label">{item.label}</span>
             {item.hasSubmenu && <span className="tctx-arrow">▸</span>}

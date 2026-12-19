@@ -98,6 +98,21 @@ export async function deleteTrack(id: number): Promise<void> {
   return invoke('delete_track', { id });
 }
 
+/**
+ * Remove a track from the collection.
+ * Always removes the library record; when `alsoDeleteFile` is true, also
+ * deletes the audio file from disk.
+ */
+export async function removeTrackFromCollection(
+  id: number,
+  alsoDeleteFile: boolean
+): Promise<void> {
+  return invoke('remove_track_from_collection', {
+    id,
+    alsoDeleteFile,
+  });
+}
+
 export async function searchTracks(
   query: string,
   page: Page
