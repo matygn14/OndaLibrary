@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Track } from "../types/track";
+import { analyzeTrack } from "../api/analysis";
 
 // ===== Menu model =====
 // The items mirror the Rekordbox-style track context menu (see screenshot).
@@ -74,6 +75,7 @@ export default function TrackContextMenu({
   onRemoveFromCollection?: (track: Track) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [analyzing, setAnalyzing] = useState(false);
 
   // Close on Escape
   useEffect(() => {
@@ -143,6 +145,21 @@ export default function TrackContextMenu({
     el.style.top = `${top}px`;
   }, [x, y]);
 
+  const handleAnalyzeTrack = async () => {
+    if (!track.path) return;
+    setAnalyzing(true);
+    try {
+      const jobId = await analyzeTrack(track.id, track.path);
+      console.log(`Started analysis job ${jobId} for track ${track.id}`);
+      // Optionally: notify parent to refresh track list or update track state
+    } catch (err) {
+      console.error('Failed to start analysis:', err);
+    } finally {
+      setAnalyzing(false);
+      onClose();
+    }
+  };
+
   return (
     <div
       ref={ref}
@@ -166,9 +183,14 @@ export default function TrackContextMenu({
             className={
               "tctx-item" + (item.disabled ? " tctx-item--disabled" : "")
             }
-            disabled={item.disabled}
-            onClick={() => {
-              if (
+            disabled={
+              item.disabled ||
+              (item.label === "Analizar pista" && analyzing)
+            }
+            onClick={async () => {
+              if (item.label === "Analizar pista") {
+                await handleAnalyzeTrack();
+              } else if (
                 item.label === REMOVE_FROM_COLLECTION &&
                 onRemoveFromCollection
               ) {
