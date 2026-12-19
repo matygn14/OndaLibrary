@@ -75,18 +75,46 @@ export default function TrackContextMenu({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  // Clamp into the viewport after mount
+  // Keep the menu fully inside the viewport after mount.
+  // Measure the natural content size first (ignoring the CSS max-height),
+  // then: open downward if it fits, otherwise open upward, otherwise pin
+  // to the bottom of the screen with a capped height (internal scroll).
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const r = el.getBoundingClientRect();
-    if (r.right > window.innerWidth - 8) {
-      el.style.left = `${Math.max(8, window.innerWidth - r.width - 8)}px`;
+    const GAP = 8;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+
+    // Natural (unclamped) content size
+    const prevMaxHeight = el.style.maxHeight;
+    el.style.maxHeight = "none";
+    const contentH = el.scrollHeight;
+    const contentW = el.offsetWidth;
+    el.style.maxHeight = prevMaxHeight;
+
+    const left = Math.min(x, Math.max(GAP, vw - contentW - GAP));
+    const fitsDown = y + contentH + GAP <= vh;
+    const fitsUp = y - contentH - GAP >= 0;
+
+    let top: number;
+    let maxHeight: number;
+    if (fitsDown) {
+      top = y;
+      maxHeight = contentH;
+    } else if (fitsUp) {
+      top = y - contentH;
+      maxHeight = contentH;
+    } else {
+      // Not enough room above or below: pin to the bottom of the viewport
+      maxHeight = Math.min(contentH, vh - 2 * GAP);
+      top = Math.max(GAP, vh - maxHeight - GAP);
     }
-    if (r.bottom > window.innerHeight - 8) {
-      el.style.top = `${Math.max(8, window.innerHeight - r.height - 8)}px`;
-    }
-  }, []);
+
+    el.style.left = `${left}px`;
+    el.style.top = `${top}px`;
+    el.style.maxHeight = `${maxHeight}px`;
+  }, [x, y]);
 
   return (
     <div
