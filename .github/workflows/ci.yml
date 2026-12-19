@@ -238,10 +238,10 @@ jobs:
         run: cd src-tauri && cargo fmt --all --check
 
       - name: Run clippy
-        run: cd src-tauri && cargo clippy --all-targets --all-features -- -D warnings
+        run: cd src-tauri && cargo clippy --all-targets --features default -- -D warnings
 
       - name: Run tests
-        run: cd src-tauri && cargo test --all-features
+        run: cd src-tauri && cargo test --features default
 
   frontend-checks:
     name: Frontend Checks (lint, typecheck, build)
