@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Track } from "../types/track";
 import { listTracks, importFolder, pickImportFolder, importTrack, pickImportTrack } from "../api/library";
+import TrackContextMenu, { type TrackMenuState } from "./TrackContextMenu";
 
 // ===== Column registry =====
 
@@ -203,6 +204,7 @@ export default function Library() {
   const [importing, setImporting] = useState(false);
   const [visible, setVisible] = useState<string[]>(loadVisible);
   const [menu, setMenu] = useState<MenuState | null>(null);
+  const [trackMenu, setTrackMenu] = useState<TrackMenuState | null>(null);
   const loadedCountRef = useRef(0);
 
   useEffect(() => {
@@ -343,13 +345,25 @@ export default function Library() {
     setMenu({ x: e.clientX, y: e.clientY });
   }, []);
 
-  // Close menu on click elsewhere
+  // Right-click on a track row: open the track context menu
+  const openTrackMenu = useCallback(
+    (e: React.MouseEvent, track: Track) => {
+      e.preventDefault();
+      setTrackMenu({ x: e.clientX, y: e.clientY, track });
+    },
+    []
+  );
+
+  // Close menus on click elsewhere
   useEffect(() => {
-    if (!menu) return;
-    const close = () => setMenu(null);
+    if (!menu && !trackMenu) return;
+    const close = () => {
+      setMenu(null);
+      setTrackMenu(null);
+    };
     window.addEventListener("click", close, { once: true });
     return () => window.removeEventListener("click", close);
-  }, [menu]);
+  }, [menu, trackMenu]);
 
   const handleImport = useCallback(async () => {
     try {
@@ -512,6 +526,7 @@ export default function Library() {
                 key={t.id}
                 className="library-row"
                 style={{ gridTemplateColumns: gridTemplate }}
+                onContextMenu={(e) => openTrackMenu(e, t)}
               >
                 {visibleCols.map((c) => (
                   <span key={c.key} className="library-cell">
@@ -540,6 +555,15 @@ export default function Library() {
           visible={visible}
           onToggle={onToggleColumn}
           onClose={() => setMenu(null)}
+        />
+      )}
+
+      {trackMenu && (
+        <TrackContextMenu
+          x={trackMenu.x}
+          y={trackMenu.y}
+          track={trackMenu.track}
+          onClose={() => setTrackMenu(null)}
         />
       )}
     </section>

@@ -609,6 +609,70 @@ body {
   cursor: pointer;
 }
 
+/* ---- Track context menu (right-click on a row) ---- */
+.tctx-menu {
+  position: fixed;
+  z-index: 100;
+  min-width: 260px;
+  max-height: 75vh;
+  overflow-y: auto;
+  background: var(--bg-3);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  padding: 6px 0;
+}
+
+.tctx-header {
+  padding: 6px 16px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tctx-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 5px 16px;
+  border: none;
+  background: transparent;
+  font-size: 13px;
+  font-family: inherit;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tctx-item:hover:not(:disabled) {
+  background: var(--bg-2);
+  color: var(--accent);
+}
+
+.tctx-item--disabled {
+  color: var(--text-dim);
+  opacity: 0.55;
+  cursor: default;
+}
+
+.tctx-arrow {
+  color: var(--text-dim);
+  font-size: 11px;
+  flex: 0 0 auto;
+}
+
+.tctx-sep {
+  height: 1px;
+  margin: 5px 12px;
+  background: var(--border);
+}
+
 /* ---- Status bar ---- */
 .status-bar {
   display: flex;
