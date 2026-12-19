@@ -472,6 +472,14 @@ body {
 .library-table {
   flex: 1 1 auto;
   overflow: auto;
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  transition: outline-color 0.12s ease;
+}
+
+.library-table--drop-active {
+  outline-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 .library-header {

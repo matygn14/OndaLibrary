@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { listen } from "@tauri-apps/api/event";
 import type { Track } from "../types/track";
 import { listTracks, importFolder, pickImportFolder, importTrack, pickImportTrack, removeTrackFromCollection } from "../api/library";
 import TrackContextMenu, { type TrackMenuState } from "./TrackContextMenu";
@@ -59,6 +60,10 @@ function fileType(p: string) {
 const AUDIO_EXTENSIONS = new Set([
   "mp3", "flac", "ogg", "m4a", "aac", "wav", "opus",
 ]);
+
+/** A dropped path that we accept as a track file (audio extension). */
+const isAudioPath = (p: string) =>
+  AUDIO_EXTENSIONS.has(basename(p).split(".").pop()?.toLowerCase() ?? "");
 
 const COLUMNS: ColumnDef[] = [
   { key: "title", label: "Título", width: "1.8fr", defaultVisible: true, render: (t) => t.title ?? "" },
@@ -480,31 +485,46 @@ export default function Library() {
     setPendingRemoval(null);
   }, []);
 
-  const handleDrop = useCallback(
-    (e: React.DragEvent<HTMLDivElement>) => {
-      e.preventDefault();
-      const files = Array.from(e.dataTransfer.files);
-      const tracks = files.filter(
-        (f) => f.type.startsWith("audio/") || AUDIO_EXTENSIONS.has(f.name.split(".").pop()?.toLowerCase() ?? "")
-      );
-      if (tracks.length === 0) return;
-      // In Tauri webview, dropped files have a `path` property with the
-      // absolute file path. TypeScript doesn't know about it, so we cast.
-      const pending = tracks
-        .map((f) => (f as unknown as { path?: string }).path)
-        .filter((p): p is string => p != null);
-      pending.forEach((p) => void handleImportTrack(p));
-    },
-    [handleImportTrack]
-  );
+  // ===== Native drag & drop (Tauri intercepts OS drags; HTML5 events never fire) =====
+  // `tauri://drag-enter` / `drag-leave` toggle a drop hint; `tauri://drag-drop`
+  // carries the real file paths, which we import as single tracks.
+  const [dropActive, setDropActive] = useState(false);
 
-  const handleDragOver = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-  }, []);
+  useEffect(() => {
+    let unlisten: Array<() => void> = [];
+    let cancelled = false;
 
-  const handleDragLeave = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-  }, []);
+    void (async () => {
+      const [enter, leave, drop] = await Promise.all([
+        listen("tauri://drag-enter", () => setDropActive(true)),
+        listen("tauri://drag-leave", () => setDropActive(false)),
+        listen("tauri://drag-drop", (event) => {
+          setDropActive(false);
+          // Newer Tauri emits a `{ paths, position }` payload; older
+          // versions emitted a bare string array. Normalize both.
+          const raw = event.payload as unknown;
+          const paths: string[] = Array.isArray(raw)
+            ? (raw as string[])
+            : ((raw as { paths?: string[] | null })?.paths ?? []);
+          const audio = paths.filter(isAudioPath);
+          if (audio.length === 0) return;
+          audio.forEach((p) => void handleImportTrack(p));
+        }),
+      ]);
+      if (cancelled) {
+        enter();
+        leave();
+        drop();
+        return;
+      }
+      unlisten = [enter, leave, drop];
+    })();
+
+    return () => {
+      cancelled = true;
+      unlisten.forEach((fn) => fn());
+    };
+  }, [handleImportTrack]);
 
   const colByKey = useMemo(
     () => new Map(COLUMNS.map((c) => [c.key, c] as [string, ColumnDef])),
@@ -556,10 +576,9 @@ export default function Library() {
       </div>
 
       <div
-        className="library-table"
-        onDrop={handleDrop}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
+        className={
+          "library-table" + (dropActive ? " library-table--drop-active" : "")
+        }
       >
         <div
           ref={headerRef}
