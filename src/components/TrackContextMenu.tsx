@@ -75,10 +75,11 @@ export default function TrackContextMenu({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  // Keep the menu fully inside the viewport after mount.
-  // Measure the natural content size first (ignoring the CSS max-height),
-  // then: open downward if it fits, otherwise open upward, otherwise pin
-  // to the bottom of the screen with a capped height (internal scroll).
+  // Keep the menu fully inside the viewport without a scrollbar.
+  // Strategy: open downward if it fits, otherwise flip upward. If the full
+  // menu does not fit in either direction, retry with the compact size
+  // (.tctx-menu--compact). Only as a last resort (very small window) pin
+  // the menu to the bottom of the viewport with a capped height.
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -86,34 +87,46 @@ export default function TrackContextMenu({
     const vw = window.innerWidth;
     const vh = window.innerHeight;
 
-    // Natural (unclamped) content size
-    const prevMaxHeight = el.style.maxHeight;
-    el.style.maxHeight = "none";
-    const contentH = el.scrollHeight;
-    const contentW = el.offsetWidth;
-    el.style.maxHeight = prevMaxHeight;
+    // Natural content box height (border included), ignoring any cap
+    const measure = () => {
+      const prevMaxHeight = el.style.maxHeight;
+      el.style.maxHeight = "none";
+      const h = el.scrollHeight + 2; // +2px for the border
+      const w = el.offsetWidth;
+      el.style.maxHeight = prevMaxHeight;
+      return { h, w };
+    };
 
-    const left = Math.min(x, Math.max(GAP, vw - contentW - GAP));
-    const fitsDown = y + contentH + GAP <= vh;
-    const fitsUp = y - contentH - GAP >= 0;
+    const { h: normalH, w } = measure();
+    const left = Math.min(x, Math.max(GAP, vw - w - GAP));
+    el.style.left = `${left}px`;
 
-    let top: number;
-    let maxHeight: number;
-    if (fitsDown) {
-      top = y;
-      maxHeight = contentH;
-    } else if (fitsUp) {
-      top = y - contentH;
-      maxHeight = contentH;
-    } else {
-      // Not enough room above or below: pin to the bottom of the viewport
-      maxHeight = Math.min(contentH, vh - 2 * GAP);
-      top = Math.max(GAP, vh - maxHeight - GAP);
+    const down = y + normalH + GAP <= vh;
+    const up = y - normalH - GAP >= 0;
+
+    if (down || up) {
+      el.classList.remove("tctx-menu--compact");
+      el.style.maxHeight = "none";
+      el.style.top = `${down ? y : y - normalH}px`;
+      return;
     }
 
-    el.style.left = `${left}px`;
-    el.style.top = `${top}px`;
-    el.style.maxHeight = `${maxHeight}px`;
+    // Not enough room: retry with the compact variant
+    el.classList.add("tctx-menu--compact");
+    const { h: compactH } = measure();
+    const cDown = y + compactH + GAP <= vh;
+    const cUp = y - compactH - GAP >= 0;
+
+    if (cDown || cUp) {
+      el.style.maxHeight = "none";
+      el.style.top = `${cDown ? y : y - compactH}px`;
+      return;
+    }
+
+    // Last resort (very small window): pin to the bottom with a cap
+    const cap = vh - 2 * GAP;
+    el.style.maxHeight = `${cap}px`;
+    el.style.top = `${vh - cap - GAP}px`;
   }, [x, y]);
 
   return (
