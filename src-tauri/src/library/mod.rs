@@ -187,9 +187,10 @@ impl Library {
                 Ok(())
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(AppError::Library(LibraryError::InvalidPath(
-                format!("{}: {}", track.path, e),
-            ))),
+            Err(e) => Err(AppError::Library(LibraryError::InvalidPath(format!(
+                "{}: {}",
+                track.path, e
+            )))),
         }
     }
 

@@ -72,7 +72,7 @@ tempfile = "3"
 default = []
 # Optional backends (platform-specific, disabled by default)
 jack = ["cpal/jack"]        # Linux/BSD JACK support
-# asio = ["cpal/asio"]        # Windows ASIO support (requires ASIO SDK) - Enable with --features asio when SDK is available
+asio = ["cpal/asio"]        # Windows ASIO support (requires ASIO SDK)
 
 [profile.release]
 codegen-units = 1
