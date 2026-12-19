@@ -76,10 +76,12 @@ export default function TrackContextMenu({
   }, [onClose]);
 
   // Keep the menu fully inside the viewport without a scrollbar.
-  // Strategy: open downward if it fits, otherwise flip upward. If the full
-  // menu does not fit in either direction, retry with the compact size
-  // (.tctx-menu--compact). Only as a last resort (very small window) pin
-  // the menu to the bottom of the viewport with a capped height.
+  // 1. Open downward at full size if there is room below the cursor.
+  // 2. Otherwise flip upward if the full menu fits above the cursor.
+  // 3. Otherwise shrink the menu proportionally (--tctx-scale) so it fits
+  //    into the largest available space, pinned to the viewport edge.
+  // 4. Only in a very small window (< ~half the menu height) fall back to a
+  //    capped height with an internal scroll.
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -87,46 +89,49 @@ export default function TrackContextMenu({
     const vw = window.innerWidth;
     const vh = window.innerHeight;
 
-    // Natural content box height (border included), ignoring any cap
-    const measure = () => {
-      const prevMaxHeight = el.style.maxHeight;
-      el.style.maxHeight = "none";
-      const h = el.scrollHeight + 2; // +2px for the border
-      const w = el.offsetWidth;
-      el.style.maxHeight = prevMaxHeight;
-      return { h, w };
-    };
+    // Natural content height at full scale (border included), no cap
+    const prevMaxHeight = el.style.maxHeight;
+    const prevScale = el.style.getPropertyValue("--tctx-scale");
+    el.style.maxHeight = "none";
+    el.style.removeProperty("--tctx-scale");
+    const H = el.scrollHeight + 2;
+    const W = el.offsetWidth;
+    el.style.maxHeight = prevMaxHeight;
+    if (prevScale) el.style.setProperty("--tctx-scale", prevScale);
+    else el.style.removeProperty("--tctx-scale");
 
-    const { h: normalH, w } = measure();
-    const left = Math.min(x, Math.max(GAP, vw - w - GAP));
-    el.style.left = `${left}px`;
+    // Horizontal clamp
+    el.style.left = `${Math.min(x, Math.max(GAP, vw - W - GAP))}px`;
 
-    const down = y + normalH + GAP <= vh;
-    const up = y - normalH - GAP >= 0;
+    const spaceDown = vh - GAP - y;
+    const spaceUp = y - GAP;
 
-    if (down || up) {
-      el.classList.remove("tctx-menu--compact");
-      el.style.maxHeight = "none";
-      el.style.top = `${down ? y : y - normalH}px`;
-      return;
+    let scale = 1;
+    let top = y;
+    if (spaceDown >= H) {
+      top = y;
+    } else if (spaceUp >= H) {
+      top = y - H;
+    } else {
+      const space = Math.max(spaceDown, spaceUp);
+      if (space < H * 0.55) {
+        // Very small window: cap the height and allow scrolling
+        const cap = Math.max(space, 0);
+        el.style.maxHeight = `${cap}px`;
+        el.style.overflowY = "auto";
+        el.style.top = `${spaceDown >= spaceUp ? Math.max(GAP, y) : GAP}px`;
+        return;
+      }
+      scale = space / H;
+      el.style.overflowY = "hidden";
+      if (spaceDown >= spaceUp) top = y; // pinned to the bottom edge
+      else top = GAP; // pinned to the top edge
     }
 
-    // Not enough room: retry with the compact variant
-    el.classList.add("tctx-menu--compact");
-    const { h: compactH } = measure();
-    const cDown = y + compactH + GAP <= vh;
-    const cUp = y - compactH - GAP >= 0;
-
-    if (cDown || cUp) {
-      el.style.maxHeight = "none";
-      el.style.top = `${cDown ? y : y - compactH}px`;
-      return;
-    }
-
-    // Last resort (very small window): pin to the bottom with a cap
-    const cap = vh - 2 * GAP;
-    el.style.maxHeight = `${cap}px`;
-    el.style.top = `${vh - cap - GAP}px`;
+    el.style.maxHeight = "none";
+    if (scale < 1) el.style.setProperty("--tctx-scale", scale.toFixed(3));
+    else el.style.removeProperty("--tctx-scale");
+    el.style.top = `${top}px`;
   }, [x, y]);
 
   return (
