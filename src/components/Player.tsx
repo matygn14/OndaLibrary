@@ -137,12 +137,30 @@ export default function Player({ trackId, trackData }: PlayerProps) {
     } else {
       // Play
       if (track.track.path) {
-        await invoke('preview_play', {
-          track_id: track.track.id,
-          path: track.track.path,
-          start_ms: positionMs > 0 ? positionMs : undefined,
-        });
-        setPlaying(true);
+        try {
+          await invoke('preview_play', {
+            track_id: track.track.id,
+            path: track.track.path,
+            start_ms: positionMs > 0 ? positionMs : undefined,
+          });
+          setPlaying(true);
+        } catch (e) {
+          console.error('Failed to start playback:', e);
+          // If playback fails due to missing analysis, trigger analysis
+          if (!track.analysis) {
+            setLoading(true);
+            try {
+              const jobId = await invoke<number>('analyze_track', {
+                track_id: track.track.id,
+                path: track.track.path,
+              });
+              console.log(`Started analysis job ${jobId} for track ${track.track.id}`);
+            } catch (err) {
+              console.error('Failed to start analysis:', err);
+              setLoading(false);
+            }
+          }
+        }
       }
     }
   };

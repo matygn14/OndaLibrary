@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { invoke } from '@tauri-apps/api/core';
 import type { Track } from "../types/track";
 import type { TrackWithAnalysis } from "../types/track";
 import { listTracks, importFolder, pickImportFolder, importTrack, pickImportTrack, removeTrackFromCollection, getTrackWithAnalysis } from "../api/library";
@@ -553,6 +554,18 @@ export default function Library({ onTrackSelect }: LibraryProps) {
       // Get track with analysis data including waveform
       const data = await getTrackWithAnalysis(trackId);
       if (data) {
+        // If track has no analysis, start analysis automatically
+        if (!data.analysis) {
+          try {
+            const jobId = await invoke<number>('analyze_track', {
+              track_id: data.track.id,
+              path: data.track.path,
+            });
+            console.log(`Started analysis job ${jobId} for track ${data.track.id}`);
+          } catch (err) {
+            console.error('Failed to start analysis:', err);
+          }
+        }
         onTrackSelect(data);
       }
     } catch (e) {
