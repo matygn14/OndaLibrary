@@ -610,6 +610,8 @@ body {
   color: var(--text);
   align-items: center;
   min-width: min-content;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .library-row:hover {

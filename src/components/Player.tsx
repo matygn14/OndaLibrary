@@ -97,7 +97,16 @@ export default function Player({ trackId, trackData }: PlayerProps) {
     if (!track?.analysis) return;
     if (beatGrid != null) return; // already parsed
     try {
-      const bg: BeatGrid = JSON.parse(track.analysis.beatgrid_json);
+      const parsed = JSON.parse(track.analysis.beatgrid_json);
+      // Guard: ensure required array fields exist so the render can't crash.
+      const bg: BeatGrid = {
+        beats: parsed.beats ?? [],
+        downbeats: parsed.downbeats ?? [],
+        bpm: parsed.bpm ?? 0,
+        time_signature: parsed.time_signature ?? [4, 4],
+        first_beat_offset: parsed.first_beat_offset ?? 0,
+        beat_details: parsed.beat_details ?? [],
+      };
       setBeatGrid(bg);
     } catch {
       setBeatGrid(null);
@@ -108,7 +117,9 @@ export default function Player({ trackId, trackData }: PlayerProps) {
     if (!track?.analysis) return;
     if (waveform != null) return; // already parsed
     try {
-      const wf: WaveformData = JSON.parse(track.analysis.waveform_json);
+      const parsed = JSON.parse(track.analysis.waveform_json);
+      // Guard: ensure data array exists; if missing, treat as empty waveform
+      const wf: WaveformData = { buckets: parsed.buckets, sample_rate: parsed.sample_rate, duration_secs: parsed.duration_secs, data: parsed.data ?? [] };
       setWaveform(wf);
     } catch {
       setWaveform(null);

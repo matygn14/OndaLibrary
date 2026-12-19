@@ -615,6 +615,7 @@ export default function Library({ onTrackSelect }: LibraryProps) {
     let cancelled = false;
 
     void (async () => {
+      // Tauri drag events
       const [enter, leave, drop] = await Promise.all([
         listen("tauri://drag-enter", () => setDropActive(true)),
         listen("tauri://drag-leave", () => setDropActive(false)),
@@ -631,13 +632,36 @@ export default function Library({ onTrackSelect }: LibraryProps) {
           audio.forEach((p) => void handleImportTrack(p));
         }),
       ]);
+
+      // Document-level dragover/drop to accept OS file explorer drags
+      const documentDragover = (e: DragEvent) => {
+        e.preventDefault();
+        setDropActive(true);
+      };
+
+      const documentDrop = (e: DragEvent) => {
+        e.preventDefault();
+        // Let Tauri handle the actual drop via its events
+      };
+
+      document.addEventListener("dragover", documentDragover);
+      document.addEventListener("drop", documentDrop);
+
+      // Wrappers so the cleanup list holds no-arg functions, like the Tauri unlisten fns.
+      const removeDocumentDragover = () =>
+        document.removeEventListener("dragover", documentDragover);
+      const removeDocumentDrop = () =>
+        document.removeEventListener("drop", documentDrop);
+
       if (cancelled) {
         enter();
         leave();
         drop();
+        removeDocumentDragover();
+        removeDocumentDrop();
         return;
       }
-      unlisten = [enter, leave, drop];
+      unlisten = [enter, leave, drop, removeDocumentDragover, removeDocumentDrop];
     })();
 
     return () => {
@@ -764,10 +788,6 @@ export default function Library({ onTrackSelect }: LibraryProps) {
                 onClick={() => setSelectedId(t.id)}
                 onContextMenu={(e) => openTrackMenu(e, t)}
                 onDoubleClick={() => loadTrackFromLibrary(t.id)}
-                onDragStart={(e) => {
-                  // Prevent text selection during drag
-                  e.preventDefault();
-                }}
               >
                 {visibleCols.map((c) => (
                   <span
