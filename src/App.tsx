@@ -6,6 +6,7 @@ import PreferencesDialog from "./components/PreferencesDialog";
 import { listTracks, importTrack, importFolder, pickImportFolder, pickImportTrack, importRekordboxXml } from "./api/library";
 import { analyzeBatch, onAnalysisProgress } from "./api/analysis";
 import type { AnalysisProgress } from "./types/analysis";
+import type { TrackWithAnalysis } from "./types/track";
 import "./App.css";
 
 function App() {
@@ -13,6 +14,7 @@ function App() {
   const [analyzing, setAnalyzing] = useState(false);
   const [progressMsg, setProgressMsg] = useState("");
   const [prefsOpen, setPrefsOpen] = useState(false);
+  const [playerTrack, setPlayerTrack] = useState<TrackWithAnalysis | null>(null);
   const unlistenRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -123,13 +125,17 @@ function App() {
     <div className="app">
       <TopMenuBar onAction={handleAction} />
       <div className="main">
-        <Player />
-        <Library />
+        <Player trackId={undefined} trackData={playerTrack as TrackWithAnalysis | undefined} />
+        <Library onTrackSelect={setPlayerTrack} />
       </div>
       <footer className="status-bar">
         <span>{analyzing ? progressMsg || "Analizando…" : menuMsg ?? "Listo"}</span>
         <span>OndaLibrary</span>
       </footer>
+      <div
+        id="waveform-canvas-placeholder"
+        style={{ display: "none" }}
+      />
       <PreferencesDialog open={prefsOpen} onClose={() => setPrefsOpen(false)} />
     </div>
   );

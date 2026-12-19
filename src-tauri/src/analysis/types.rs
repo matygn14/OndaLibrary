@@ -41,6 +41,7 @@ pub struct AnalysisResult {
     pub beatgrid: BeatGrid,
     pub loudness_lufs: f32,
     pub loudness_true_peak: f32,
+    pub waveform_json: String,
     pub analyzed_at: DateTime<Utc>,
 }
 
@@ -93,6 +94,7 @@ pub enum AnalysisStage {
     EstimatingTempo,
     DetectingKey,
     MeasuringLoudness,
+    GeneratingWaveform,
     GeneratingBeatgrid,
     Saving,
     Complete,
@@ -202,6 +204,7 @@ pub struct StoredAnalysis {
     pub key: String,
     pub key_confidence: f32,
     pub beatgrid_json: String,
+    pub waveform_json: String,
     pub loudness_lufs: f32,
     pub loudness_true_peak: f32,
     pub analyzed_at: DateTime<Utc>,

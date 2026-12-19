@@ -18,6 +18,8 @@ pub fn run_migrations(conn: &mut Connection) -> AppResult<()> {
         M::up(include_str!("migrations/005_track_metadata.sql")),
         // Migration 6: Additional track categories (tags + app state)
         M::up(include_str!("migrations/006_track_extra.sql")),
+        // Migration 7: Add waveform column to analysis table
+        M::up(include_str!("migrations/007_waveform.sql")),
     ]);
 
     migrations

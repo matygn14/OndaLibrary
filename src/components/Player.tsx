@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { invoke } from '@tauri-apps/api/core';
 import { getTrackWithAnalysis } from '../api/library';
-import type { TrackWithAnalysis } from '../types/track';
+import type { TrackWithAnalysis, WaveformData } from '../types/track';
 
 const fmt = (ms: number) => {
   const s = Math.floor(ms / 1000);
@@ -28,9 +28,11 @@ interface BeatGrid {
 interface PlayerProps {
   /** Track ID to load. If not provided, shows empty state. */
   trackId?: number;
+  /** Optional track data to load directly (from library double-click) */
+  trackData?: TrackWithAnalysis;
 }
 
-export default function Player({ trackId }: PlayerProps) {
+export default function Player({ trackId, trackData }: PlayerProps) {
   const [playing, setPlaying] = useState(false);
   const [positionMs, setPositionMs] = useState(0);
   const [cuePositionMs, setCuePositionMs] = useState<number | null>(null);
@@ -38,33 +40,41 @@ export default function Player({ trackId }: PlayerProps) {
   const [selectedMenu, setSelectedMenu] = useState<MenuOption>("grid");
   const [track, setTrack] = useState<TrackWithAnalysis | null>(null);
   const [beatGrid, setBeatGrid] = useState<BeatGrid | null>(null);
+  const [waveform, setWaveform] = useState<WaveformData | null>(null);
   const [loading, setLoading] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const waveformCanvasRef = useRef<HTMLCanvasElement>(null);
   const waveformRef = useRef<HTMLDivElement>(null);
 
-  // Load track data when trackId changes
-  const loadTrack = useCallback(async (id: number) => {
+  // Load track data when trackId or trackData changes
+  const loadTrack = useCallback(async (id?: number, trackData?: TrackWithAnalysis) => {
     setLoading(true);
     try {
-      const data = await getTrackWithAnalysis(id);
+      let data: TrackWithAnalysis | null;
+      if (trackData) {
+        data = trackData;
+      } else if (id != null) {
+        data = await getTrackWithAnalysis(id);
+      } else {
+        data = null;
+      }
       if (data) {
         setTrack(data);
-        if (data.analysis) {
-          try {
-            const bg: BeatGrid = JSON.parse(data.analysis.beatgrid_json);
-            setBeatGrid(bg);
-          } catch {
-            setBeatGrid(null);
-          }
-        }
+        // Defer JSON parsing of large analysis data (beatgrid, waveform)
+        // to avoid blocking the main thread during track load.
+        // The data will be parsed on first access via useEffect below.
+        setBeatGrid(null);
+        setWaveform(null);
       } else {
         setTrack(null);
         setBeatGrid(null);
+        setWaveform(null);
       }
     } catch (e) {
       console.error('Failed to load track:', e);
       setTrack(null);
       setBeatGrid(null);
+      setWaveform(null);
     } finally {
       setLoading(false);
     }
@@ -73,11 +83,37 @@ export default function Player({ trackId }: PlayerProps) {
   useEffect(() => {
     if (trackId) {
       loadTrack(trackId);
+    } else if (trackData) {
+      loadTrack(undefined, trackData);
     } else {
       setTrack(null);
       setBeatGrid(null);
     }
-  }, [trackId, loadTrack]);
+  }, [trackId, trackData, loadTrack]);
+
+  // Parse analysis JSON lazily when beatgrid or waveform is first needed.
+  // This prevents blocking the main track during loadTrack() call.
+  useEffect(() => {
+    if (!track?.analysis) return;
+    if (beatGrid != null) return; // already parsed
+    try {
+      const bg: BeatGrid = JSON.parse(track.analysis.beatgrid_json);
+      setBeatGrid(bg);
+    } catch {
+      setBeatGrid(null);
+    }
+  }, [track?.analysis?.beatgrid_json, beatGrid, track?.analysis]);
+
+  useEffect(() => {
+    if (!track?.analysis) return;
+    if (waveform != null) return; // already parsed
+    try {
+      const wf: WaveformData = JSON.parse(track.analysis.waveform_json);
+      setWaveform(wf);
+    } catch {
+      setWaveform(null);
+    }
+  }, [track?.analysis?.waveform_json, waveform, track?.analysis]);
 
   // Play/pause with Tauri audio preview
   const handlePlayPause = async () => {
@@ -148,6 +184,66 @@ export default function Player({ trackId }: PlayerProps) {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
+  // Draw waveform on canvas
+  useEffect(() => {
+    const canvas = waveformCanvasRef.current;
+    const wf = waveform;
+    if (!canvas || !wf || wf.buckets === 0 || wf.data.length === 0) return;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    // Set canvas size (account for device pixel ratio)
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    canvas.width = rect.width * dpr;
+    canvas.height = rect.height * dpr;
+    ctx.scale(dpr, dpr);
+
+    // Clear canvas
+    ctx.clearRect(0, 0, rect.width, rect.height);
+
+    const { data, buckets, duration_secs } = wf;
+    if (buckets === 0 || data.length === 0) return;
+
+    const width = rect.width;
+    const height = rect.height;
+    const centerY = height / 2;
+    const maxAmplitude = height / 2 - 2; // leave 2px margin
+
+    // Draw waveform bars
+    const barWidth = Math.max(1, width / buckets);
+
+    ctx.fillStyle = '#4a9eff'; // Waveform color
+    ctx.strokeStyle = '#4a9eff';
+
+    for (let i = 0; i < buckets; i++) {
+      const min = data[i * 2];
+      const max = data[i * 2 + 1];
+
+      // Convert amplitude (-1 to 1) to pixel coordinates
+      const yMin = centerY - max * maxAmplitude;
+      const yMax = centerY - min * maxAmplitude;
+      const barHeight = yMax - yMin;
+
+      const x = i * barWidth;
+
+      // Draw the waveform bar (vertical line from min to max)
+      ctx.fillRect(x, yMin, barWidth, barHeight);
+    }
+
+    // Draw playhead overlay
+    if (duration_secs > 0) {
+      const playheadX = (positionMs / 1000 / duration_secs) * width;
+      ctx.strokeStyle = '#ff4444';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(playheadX, 0);
+      ctx.lineTo(playheadX, height);
+      ctx.stroke();
+    }
+  }, [waveform, positionMs]);
+
   // Calculate beat marker position as percentage
   const getBeatPosition = (beatTime: number, durationMs: number): number => {
     if (durationMs <= 0) return 0;
@@ -180,6 +276,11 @@ export default function Player({ trackId }: PlayerProps) {
       </div>
 
       <div className="player-waveform" ref={waveformRef}>
+        <canvas
+          ref={waveformCanvasRef}
+          className="player-waveform-canvas"
+          aria-label="Audio waveform"
+        />
         {/* Beat grid markers (shown when Grid is selected) */}
         {selectedMenu === "grid" && beatGrid && (
           <>

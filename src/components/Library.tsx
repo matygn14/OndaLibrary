@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 import type { Track } from "../types/track";
-import { listTracks, importFolder, pickImportFolder, importTrack, pickImportTrack, removeTrackFromCollection } from "../api/library";
+import type { TrackWithAnalysis } from "../types/track";
+import { listTracks, importFolder, pickImportFolder, importTrack, pickImportTrack, removeTrackFromCollection, getTrackWithAnalysis } from "../api/library";
 import TrackContextMenu, { type TrackMenuState } from "./TrackContextMenu";
 import ConfirmDialog from "./ConfirmDialog";
 
@@ -273,7 +274,11 @@ function ColumnMenu({
 
 const PAGE_SIZE = 500;
 
-export default function Library() {
+interface LibraryProps {
+  onTrackSelect: (track: TrackWithAnalysis | null) => void;
+}
+
+export default function Library({ onTrackSelect }: LibraryProps) {
   const [tracks, setTracks] = useState<Track[]>([]);
   const [total, setTotal] = useState(0);
   const [query, setQuery] = useState("");
@@ -541,6 +546,20 @@ export default function Library() {
     }
   }, [handleImportTrack]);
 
+  // Load a track from the library by ID (selects it and loads it in the player)
+  const loadTrackFromLibrary = useCallback(async (trackId: number) => {
+    try {
+      setSelectedId(trackId);
+      // Get track with analysis data including waveform
+      const data = await getTrackWithAnalysis(trackId);
+      if (data) {
+        onTrackSelect(data);
+      }
+    } catch (e) {
+      console.error("Failed to load track from library:", e);
+    }
+  }, [onTrackSelect]);
+
   // ===== "Quitar de la colección" =====
   // The user's answer to "¿eliminar también el archivo?" is remembered in
   // localStorage so the next removal applies it without asking again.
@@ -744,6 +763,11 @@ export default function Library() {
                 style={{ gridTemplateColumns: gridTemplate }}
                 onClick={() => setSelectedId(t.id)}
                 onContextMenu={(e) => openTrackMenu(e, t)}
+                onDoubleClick={() => loadTrackFromLibrary(t.id)}
+                onDragStart={(e) => {
+                  // Prevent text selection during drag
+                  e.preventDefault();
+                }}
               >
                 {visibleCols.map((c) => (
                   <span

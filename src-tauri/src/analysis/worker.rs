@@ -8,6 +8,7 @@ use crate::analysis::types::{
     AnalysisConfig, AnalysisHandle, AnalysisJob, AnalysisProgress, AnalysisResult, AnalysisStage,
     AnalysisStatus, BatchAnalysisRequest,
 };
+use crate::analysis::waveform::{generate_waveform, WaveformConfig};
 use crate::audio::decoder::decode_file;
 use crate::audio::utils::{convert_to_mono, resample_audio};
 use crate::library::repository::TrackRepository;
@@ -268,6 +269,17 @@ fn run_analysis_job(
         audio.clone()
     };
 
+    // Generate waveform data from mono audio
+    handle.set_progress(0.25);
+    handle.set_stage(AnalysisStage::GeneratingWaveform);
+    let waveform_config = WaveformConfig::default();
+    let waveform = generate_waveform(&mono, target_sample_rate, waveform_config.buckets)?;
+    let waveform_json = waveform.to_json();
+
+    if handle.is_cancelled() {
+        return Err(AppError::Analysis(AnalysisError::Cancelled));
+    }
+
     // Run BPM detection with detailed onsets for beatgrid (uses pre-decoded mono audio)
     handle.set_progress(0.3);
     handle.set_stage(AnalysisStage::ComputingOnsets);
@@ -322,6 +334,7 @@ fn run_analysis_job(
         beatgrid,
         loudness_lufs: loudness.integrated_lufs,
         loudness_true_peak: loudness.true_peak_db,
+        waveform_json,
         analyzed_at: Utc::now(),
     };
 
@@ -347,6 +360,7 @@ fn run_analysis_job(
         beatgrid_json,
         loudness_lufs: result.loudness_lufs,
         loudness_true_peak: result.loudness_true_peak,
+        waveform_json: result.waveform_json.clone(),
         analyzed_at: result.analyzed_at,
     };
 

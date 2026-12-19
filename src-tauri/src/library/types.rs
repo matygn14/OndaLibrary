@@ -64,6 +64,7 @@ pub struct AnalysisData {
     pub key: String,
     pub key_confidence: f32,
     pub beatgrid_json: String, // Serialized BeatGrid
+    pub waveform_json: String, // Serialized WaveformData
     pub loudness_lufs: f32,
     pub loudness_true_peak: f32,
     pub analyzed_at: DateTime<Utc>,

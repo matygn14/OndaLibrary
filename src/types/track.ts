@@ -57,6 +57,13 @@ export interface BeatGrid {
   beat_details: BeatGridBeat[];
 }
 
+export interface WaveformData {
+  buckets: number;
+  sample_rate: number;
+  duration_secs: number;
+  data: number[]; // interleaved min/max: [min0, max0, min1, max1, ...]
+}
+
 export interface AnalysisData {
   track_id: number;
   bpm: number;
@@ -64,6 +71,7 @@ export interface AnalysisData {
   key: string;
   key_confidence: number;
   beatgrid_json: string;
+  waveform_json: string;
   loudness_lufs: number;
   loudness_true_peak: number;
   analyzed_at: string;

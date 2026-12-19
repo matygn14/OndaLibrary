@@ -1,4 +1,4 @@
-//! Analysis module: offline audio analysis (BPM, key, loudness, beatgrid)
+//! Analysis module: offline audio analysis (BPM, key, loudness, beatgrid, waveform)
 
 pub mod beatgrid;
 pub mod bpm;
@@ -6,6 +6,7 @@ pub mod fft;
 pub mod key;
 pub mod loudness;
 pub mod types;
+pub mod waveform;
 pub mod worker;
 
 use crate::analysis::types::{AnalysisConfig, AnalysisJob, AnalysisProgress};
