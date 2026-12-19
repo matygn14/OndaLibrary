@@ -587,6 +587,16 @@ body {
   background: var(--bg-2);
 }
 
+/* Fila seleccionada: fondo azul tenso a partir del acento mezclado con el
+   fondo base, para que el texto (var(--text)) siga leyéndose bien. */
+.library-row--selected {
+  background: color-mix(in srgb, var(--accent) 38%, var(--bg));
+}
+
+.library-row--selected:hover {
+  background: color-mix(in srgb, var(--accent) 46%, var(--bg));
+}
+
 .library-cell {
   overflow: hidden;
   white-space: nowrap;

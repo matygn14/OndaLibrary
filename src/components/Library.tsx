@@ -284,12 +284,21 @@ export default function Library() {
   const [colWidths, setColWidths] = useState<Record<string, number>>(loadColWidths);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [trackMenu, setTrackMenu] = useState<TrackMenuState | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
   const [pendingRemoval, setPendingRemoval] = useState<Track | null>(null);
   const loadedCountRef = useRef(0);
 
   useEffect(() => {
     loadedCountRef.current = tracks.length;
   }, [tracks.length]);
+
+  // Limpia la selección si la pista seleccionada dejó de estar en la lista
+  // (por ejemplo, después de borrarla).
+  useEffect(() => {
+    if (selectedId != null && !tracks.some((t) => t.id === selectedId)) {
+      setSelectedId(null);
+    }
+  }, [tracks, selectedId]);
 
   const refresh = useCallback(async (q = "", append = false) => {
     setLoading(true);
@@ -727,8 +736,13 @@ export default function Library() {
             {tracks.map((t) => (
               <div
                 key={t.id}
-                className="library-row"
+                className={
+                  t.id === selectedId
+                    ? "library-row library-row--selected"
+                    : "library-row"
+                }
                 style={{ gridTemplateColumns: gridTemplate }}
+                onClick={() => setSelectedId(t.id)}
                 onContextMenu={(e) => openTrackMenu(e, t)}
               >
                 {visibleCols.map((c) => (
