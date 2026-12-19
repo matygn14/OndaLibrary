@@ -171,7 +171,7 @@ OndaLibrary/
 
 | OS | Runner | Rust Toolchain | Features | Artifacts |
 |----|--------|----------------|----------|-----------|
-| Windows | `windows-latest` | stable | `default, asio` | `.msi`, `.exe` |
+| Windows | `windows-latest` | stable | `default` | `.msi`, `.exe` |
 | macOS | `macos-latest` | stable | `default` | `.dmg`, `.app` |
 | Linux | `ubuntu-latest` | stable | `default` | `.AppImage`, `.deb` |
 
@@ -180,7 +180,9 @@ OndaLibrary/
 - **Frontend**: `npm run lint`, `npm run typecheck`, `npm run build`
 - **Release**: `tauri-action` builds all three, signs on macOS/Windows
 
-*Note: JACK not needed for preview-only audio; `default` features sufficient on Linux.*
+*Notes:*
+- *JACK not needed for preview-only audio; `default` features sufficient on Linux.*
+- *The `asio` feature (`cpal/asio`) is opt-in and disabled by default. Enabling it makes `asio-sys` download the proprietary Steinberg ASIO SDK during the build, which is network-dependent and non-deterministic — so CI builds all three platforms with `default` features. Use `npm run tauri build -- --features asio` locally when an ASIO SDK is available.*
 
 ---
 

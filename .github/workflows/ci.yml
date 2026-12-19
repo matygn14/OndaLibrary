@@ -54,7 +54,12 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          args: --features asio
+          # Build with default features. The `asio` backend is an opt-in,
+          # disabled-by-default Windows preview driver; enabling it makes
+          # asio-sys download the proprietary Steinberg ASIO SDK during the
+          # build, which is network-dependent and non-deterministic in CI.
+          # Keep `--features asio` for local dev builds that have an SDK.
+          args: ''
           tagName: ondalibrary-v__VERSION__
           releaseName: 'OndaLibrary v__VERSION__'
           releaseBody: 'See the assets to download this version.'
