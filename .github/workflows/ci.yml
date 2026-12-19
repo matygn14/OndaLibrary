@@ -212,10 +212,21 @@ jobs:
 
       - name: Install system dependencies
         run: |
+          # clippy/test compile the full Tauri crate, which on Linux needs
+          # the same GTK/WebKit system dev packages as build-linux, plus the
+          # audio backend dev libs for --all-features (alsa, jack).
           sudo apt-get update
           sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libssl-dev \
+            libgtk-3-dev \
+            libsoup2.4-dev \
+            libjavascriptcoregtk-4.1-dev \
             libasound2-dev \
-            libjack-dev
+            libjack-dev \
+            pkg-config
 
       - name: Cache cargo dependencies
         uses: Swatinem/rust-cache@v2
