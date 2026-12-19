@@ -592,10 +592,18 @@ body {
   white-space: nowrap;
 }
 
-.library-artwork {
-  width: 32px;
-  height: 32px;
-  object-fit: cover;
+/* Celda de ilustración: misma altura que el texto de la fila. La imagen
+   llena todo el ancho de la columna y el recorte se ve solo desde arriba;
+   lo que desborda el alto de la celda queda oculto, de modo que la fila
+   no se estira por la imagen. */
+.library-cell-artwork {
+  height: 1.4em;
+}
+
+.library-cell-artwork .library-artwork {
+  width: 100%;
+  height: auto;
+  object-position: top;
   border-radius: 4px;
   display: block;
 }

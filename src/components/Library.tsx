@@ -14,6 +14,8 @@ interface ColumnDef {
   /** CSS grid column track, e.g. "1.5fr" or "90px" */
   width: string;
   defaultVisible: boolean;
+  /** Extra class on the row cell for this column, if it needs special layout */
+  cellClassName?: string;
   render: (t: Track) => ReactNode;
 }
 
@@ -91,7 +93,7 @@ const COLUMNS: ColumnDef[] = [
   { key: "location", label: "Ubicación", width: "1.6fr", defaultVisible: false, render: (t) => dirname(t.path) },
   { key: "date_added", label: "Fecha añadida", width: "0.9fr", defaultVisible: true, render: (t) => formatDate(t.date_added) },
   { key: "created_date", label: "Fecha creada", width: "0.9fr", defaultVisible: false, render: (t) => formatDate(t.created_date) },
-  { key: "artwork", label: "Ilustración", width: "48px", defaultVisible: false, render: (t) => (t.artwork ? <img className="library-artwork" src={t.artwork} alt="" /> : "") },
+  { key: "artwork", label: "Ilustración", width: "48px", defaultVisible: false, cellClassName: "library-cell-artwork", render: (t) => (t.artwork ? <img className="library-artwork" src={t.artwork} alt="" /> : "") },
   { key: "rating", label: "Puntuación", width: "0.7fr", defaultVisible: false, render: (t) => (t.rating != null ? `${Math.round(t.rating)}/100` : "") },
   { key: "mix_dj", label: "Mezclar nombres", width: "1.2fr", defaultVisible: false, render: (t) => t.mix_dj ?? "" },
   { key: "bit_depth", label: "Tamaño muestreo", width: "1fr", defaultVisible: false, render: (t) => (t.bit_depth != null ? `${t.bit_depth}-bit` : "") },
@@ -730,7 +732,14 @@ export default function Library() {
                 onContextMenu={(e) => openTrackMenu(e, t)}
               >
                 {visibleCols.map((c) => (
-                  <span key={c.key} className="library-cell">
+                  <span
+                    key={c.key}
+                    className={
+                      c.cellClassName
+                        ? `library-cell ${c.cellClassName}`
+                        : "library-cell"
+                    }
+                  >
                     {c.render(t)}
                   </span>
                 ))}
