@@ -5,10 +5,10 @@ import type { AnalysisJob, AnalysisProgress } from '../types/analysis';
 // ===== Analysis Commands =====
 
 export async function analyzeTrack(
-  trackId: number,
+  track_id: number,
   path: string
 ): Promise<number> {
-  return invoke<number>('analyze_track', { trackId, path });
+  return invoke<number>('analyze_track', { track_id, path });
 }
 
 export async function analyzeBatch(
