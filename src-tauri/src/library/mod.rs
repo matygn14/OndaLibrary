@@ -182,11 +182,27 @@ impl Library {
         };
         let path = std::path::Path::new(&track.path);
         match std::fs::remove_file(path) {
-            Ok(()) => Ok(()),
+            Ok(()) => {
+                Self::remove_empty_ancestors(path.parent());
+                Ok(())
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(AppError::Library(LibraryError::InvalidPath(
                 format!("{}: {}", track.path, e),
             ))),
+        }
+    }
+
+    /// Best-effort cleanup: after a file was deleted, remove its ancestor
+    /// directories while they are empty, stopping at the first non-empty
+    /// directory or the filesystem root. Failures are ignored — a leftover
+    /// empty folder is harmless.
+    fn remove_empty_ancestors(mut dir: Option<&std::path::Path>) {
+        while let Some(current) = dir {
+            match std::fs::remove_dir(current) {
+                Ok(()) => dir = current.parent(),
+                Err(_) => break,
+            }
         }
     }
 
