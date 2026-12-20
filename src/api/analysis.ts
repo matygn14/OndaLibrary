@@ -5,30 +5,30 @@ import type { AnalysisJob, AnalysisProgress } from '../types/analysis';
 // ===== Analysis Commands =====
 
 export async function analyzeTrack(
-  track_id: number,
+  trackId: number,
   path: string
 ): Promise<number> {
-  return invoke<number>('analyze_track', { track_id, path });
+  return invoke<number>('analyze_track', { trackId, path });
 }
 
 export async function analyzeBatch(
-  track_ids: number[],
-  force_reanalyze: boolean
+  trackIds: number[],
+  forceReanalyze: boolean
 ): Promise<number[]> {
   return invoke<number[]>('analyze_batch', {
-    track_ids,
-    force_reanalyze,
+    trackIds,
+    forceReanalyze,
   });
 }
 
 export async function getAnalysisStatus(
-  track_id: number
+  trackId: number
 ): Promise<AnalysisJob | null> {
-  return invoke<AnalysisJob | null>('get_status', { track_id });
+  return invoke<AnalysisJob | null>('get_status', { trackId });
 }
 
-export async function cancelAnalysis(track_id: number): Promise<void> {
-  return invoke('cancel', { track_id });
+export async function cancelAnalysis(trackId: number): Promise<void> {
+  return invoke('cancel', { trackId });
 }
 
 /**

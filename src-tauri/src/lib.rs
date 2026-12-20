@@ -57,6 +57,7 @@ pub fn run() {
             commands::audio::preview_pause,
             commands::audio::preview_resume,
             commands::audio::preview_seek,
+            commands::audio::preview_position,
             commands::audio::preview_stop,
             commands::audio::get_devices,
             commands::audio::set_device,

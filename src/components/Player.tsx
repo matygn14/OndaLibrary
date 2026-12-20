@@ -139,9 +139,9 @@ export default function Player({ trackId, trackData }: PlayerProps) {
       if (track.track.path) {
         try {
           await invoke('preview_play', {
-            track_id: track.track.id,
+            trackId: track.track.id,
             path: track.track.path,
-            start_ms: positionMs > 0 ? positionMs : undefined,
+            startMs: positionMs > 0 ? positionMs : undefined,
           });
           setPlaying(true);
         } catch (e) {
@@ -151,7 +151,7 @@ export default function Player({ trackId, trackData }: PlayerProps) {
             setLoading(true);
             try {
               const jobId = await invoke<number>('analyze_track', {
-                track_id: track.track.id,
+                trackId: track.track.id,
                 path: track.track.path,
               });
               console.log(`Started analysis job ${jobId} for track ${track.track.id}`);
@@ -170,7 +170,7 @@ export default function Player({ trackId, trackData }: PlayerProps) {
     if (playing) {
       if (cuePositionMs != null) {
         // Seek to cue position
-        invoke('preview_seek', { position_ms: cuePositionMs });
+        invoke('preview_seek', { positionMs: cuePositionMs });
         setPositionMs(cuePositionMs);
       }
     } else {

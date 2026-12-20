@@ -36,6 +36,13 @@ pub fn preview_seek(position_ms: u64, engine: State<'_, AudioEngine>) -> AppResu
     Ok(())
 }
 
+/// Get current preview playback position in milliseconds
+/// Returns `None` (serialized as `null`) when no track is loaded.
+#[tauri::command]
+pub fn preview_position(engine: State<'_, AudioEngine>) -> Option<u64> {
+    engine.preview_position()
+}
+
 /// Stop preview playback
 #[tauri::command]
 pub fn preview_stop(engine: State<'_, AudioEngine>) -> AppResult<()> {

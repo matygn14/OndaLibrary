@@ -40,28 +40,28 @@ export async function createPlaylist(
   name: string,
   parentId: number | null
 ): Promise<number> {
-  return invoke('create_playlist', { name, parent_id: parentId });
+  return invoke('create_playlist', { name, parentId });
 }
 
 export async function addToPlaylist(
   playlistId: number,
   trackIds: number[]
 ): Promise<void> {
-  return invoke('add_to_playlist', { playlist_id: playlistId, track_ids: trackIds });
+  return invoke('add_to_playlist', { playlistId, trackIds });
 }
 
 export async function removeFromPlaylist(
   playlistId: number,
   trackIds: number[]
 ): Promise<void> {
-  return invoke('remove_from_playlist', { playlist_id: playlistId, track_ids: trackIds });
+  return invoke('remove_from_playlist', { playlistId, trackIds });
 }
 
 export async function getPlaylistTracks(
   playlistId: number,
   page: Page
 ): Promise<PagedResult<Track>> {
-  return invoke('get_playlist_tracks', { playlist_id: playlistId, page });
+  return invoke('get_playlist_tracks', { playlistId, page });
 }
 
 export async function listPlaylists(): Promise<Playlist[]> {
@@ -80,18 +80,18 @@ export async function updateAnalysis(
   trackId: number,
   analysis: AnalysisData
 ): Promise<void> {
-  return invoke('update_analysis', { track_id: trackId, analysis });
+  return invoke('update_analysis', { trackId, analysis });
 }
 
 export async function updateCues(
   trackId: number,
   cues: CuePoint[]
 ): Promise<void> {
-  return invoke('update_cues', { track_id: trackId, cues });
+  return invoke('update_cues', { trackId, cues });
 }
 
 export async function getCues(trackId: number): Promise<CuePoint[]> {
-  return invoke('get_cues', { track_id: trackId });
+  return invoke('get_cues', { trackId });
 }
 
 export async function deleteTrack(id: number): Promise<void> {
@@ -137,5 +137,5 @@ export async function importTrack(path: string): Promise<void> {
 
 /** Import Rekordbox XML file */
 export async function importRekordboxXml(path: string): Promise<void> {
-  return invoke('import_rekordbox_xml', { path });
+  return invoke('import_rekordbox_xml', { xmlPath: path });
 }

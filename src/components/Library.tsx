@@ -625,7 +625,7 @@ export default function Library({ onTrackSelect, onAnalysisStarted, onAnalysisFa
         if (!data.analysis) {
           try {
             const jobId = await invoke<number>('analyze_track', {
-              track_id: data.track.id,
+              trackId: data.track.id,
               path: data.track.path,
             });
             // Make the footer react to auto-analysis just like the context
