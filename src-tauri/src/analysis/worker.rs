@@ -93,24 +93,46 @@ impl AnalysisWorker {
                 running: &running,
                 tracks: &tracks,
             };
-            if let Err(e) = run_analysis_job(job_id, track_id, track_path, &ctx) {
-                // Update job with error
-                #[allow(clippy::collapsible_if)]
-                if let Ok(mut jobs) = jobs.lock() {
-                    if let Some(job) = jobs.get_mut(&job_id) {
-                        job.status = AnalysisStatus::Failed;
-                        job.error = Some(e.to_string());
-                        job.completed_at = Some(Utc::now());
-                    }
+            // catch_unwind so a panic cannot silently kill the job: without it,
+            // Rayon swallows the panic and the job would stay "Running" forever.
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+                run_analysis_job(job_id, track_id, track_path, &ctx)
+            }));
+            let error = match result {
+                Err(panic_payload) => {
+                    let message = if let Some(s) = panic_payload.downcast_ref::<&str>() {
+                        s.to_string()
+                    } else if let Some(s) = panic_payload.downcast_ref::<String>() {
+                        s.clone()
+                    } else {
+                        "unknown panic".to_string()
+                    };
+                    eprintln!("[analysis] job {} panicked: {}", job_id, message);
+                    format!("panic: {message}")
                 }
-                let _ = progress_tx.send(AnalysisProgress {
-                    job_id,
-                    track_id,
-                    stage: AnalysisStage::Complete,
-                    progress: 1.0,
-                    message: format!("Failed: {}", e),
-                });
+                Ok(Err(e)) => {
+                    let error = e.to_string();
+                    eprintln!("[analysis] job {} failed: {}", job_id, error);
+                    error
+                }
+                Ok(Ok(())) => return,
+            };
+            // Update job with error
+            #[allow(clippy::collapsible_if)]
+            if let Ok(mut jobs) = jobs.lock() {
+                if let Some(job) = jobs.get_mut(&job_id) {
+                    job.status = AnalysisStatus::Failed;
+                    job.error = Some(error.clone());
+                    job.completed_at = Some(Utc::now());
+                }
             }
+            let _ = progress_tx.send(AnalysisProgress {
+                job_id,
+                track_id,
+                stage: AnalysisStage::Complete,
+                progress: 1.0,
+                message: format!("Failed: {error}"),
+            });
         });
 
         Ok(job_id)

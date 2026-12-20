@@ -148,7 +148,7 @@ pub fn detect_key(
     handle.set_progress(0.4);
 
     // Extract chroma features
-    let chroma = extract_chroma(&mono, config.sample_rate)?;
+    let chroma = extract_chroma(&mono, config.sample_rate);
 
     handle.set_progress(0.7);
 
@@ -170,7 +170,7 @@ pub fn detect_key_from_audio(
     handle.set_progress(0.4);
 
     // Extract chroma features
-    let chroma = extract_chroma(mono_audio, sample_rate)?;
+    let chroma = extract_chroma(mono_audio, sample_rate);
 
     handle.set_progress(0.7);
 
@@ -182,25 +182,40 @@ pub fn detect_key_from_audio(
     Ok(result)
 }
 
-/// Extract chroma features (simple implementation)
-fn extract_chroma(audio: &[f32], sample_rate: u32) -> AppResult<[f64; 12]> {
-    // Simple chroma extraction using FFT bins mapped to pitch classes
-    let frame_size = 4096;
-    let hop_size = 2048;
+/// Extract chroma features (windowed FFT magnitude bins mapped to pitch classes)
+fn extract_chroma(audio: &[f32], sample_rate: u32) -> [f64; 12] {
+    const FRAME_SIZE: usize = 4096;
+    const HOP_SIZE: usize = 2048;
+    const MAX_FRAMES: usize = 6000;
+
+    // Graceful fallback for very short audio: no key information, no error.
+    if audio.len() < FRAME_SIZE {
+        return [0.0f64; 12];
+    }
+
+    let window = super::fft::hann_window(FRAME_SIZE);
+    let freq_per_bin = sample_rate as f64 / FRAME_SIZE as f64;
+
+    // Evenly sample the track (cap at MAX_FRAMES) instead of only the start,
+    // so long tracks stay fast without losing the whole body of the song.
+    // Only frame starts whose full FRAME_SIZE window fits in the buffer.
+    let total_frames = (audio.len() - FRAME_SIZE) / HOP_SIZE + 1;
+    let step = (total_frames / MAX_FRAMES).max(1);
+
     let mut sum = [0.0f64; 12];
-    let mut count = 0;
+    let mut count = 0usize;
 
-    // Frequency to pitch class mapping
-    let freq_per_bin = sample_rate as f64 / frame_size as f64;
+    for frame_idx in (0..total_frames).step_by(step) {
+        let start = frame_idx * HOP_SIZE;
+        let frame = &audio[start..start + FRAME_SIZE];
+        let windowed: Vec<f32> = frame
+            .iter()
+            .zip(&window)
+            .map(|(sample, w)| sample * w)
+            .collect();
+        let spectrum = super::fft::fft_real(&windowed, FRAME_SIZE);
 
-    for frame in audio.chunks(hop_size) {
-        if frame.len() < frame_size {
-            break;
-        }
-
-        // Simple DFT for chroma bins
-        let mut chroma = [0.0f64; 12];
-        for bin in 0..frame_size / 2 {
+        for bin in 1..FRAME_SIZE / 2 {
             let freq = bin as f64 * freq_per_bin;
             if freq < 30.0 || freq > 5000.0 {
                 continue; // Skip very low and high frequencies
@@ -210,28 +225,15 @@ fn extract_chroma(audio: &[f32], sample_rate: u32) -> AppResult<[f64; 12]> {
             let midi_note = 69.0 + 12.0 * (freq / 440.0).log2();
             let pitch_class = ((midi_note.round() as i32) % 12 + 12) % 12;
 
-            // Compute magnitude at this bin
-            let real = frame[bin * 2] as f64;
-            let imag = if bin * 2 + 1 < frame_size {
-                frame[bin * 2 + 1] as f64
-            } else {
-                0.0
-            };
-            let magnitude = (real * real + imag * imag).sqrt();
-
-            chroma[pitch_class as usize] += magnitude;
-        }
-
-        for i in 0..12 {
-            sum[i] += chroma[i];
+            let re = spectrum[bin * 2] as f64;
+            let im = spectrum[bin * 2 + 1] as f64;
+            sum[pitch_class as usize] += (re * re + im * im).sqrt();
         }
         count += 1;
     }
 
     if count == 0 {
-        return Err(AppError::Analysis(
-            crate::utils::error::AnalysisError::ChromaError("No chroma frames".to_string()),
-        ));
+        return [0.0f64; 12];
     }
 
     #[allow(clippy::needless_range_loop)]
@@ -239,7 +241,7 @@ fn extract_chroma(audio: &[f32], sample_rate: u32) -> AppResult<[f64; 12]> {
         sum[i] /= count as f64;
     }
 
-    Ok(sum)
+    sum
 }
 
 /// Krumhansl-Schmuckler key finding algorithm
@@ -295,3 +297,57 @@ fn krumhansl_schmuckler(chroma: &[f64; 12]) -> KeyResult {
 }
 
 use serde::{Deserialize, Serialize};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::analysis::types::AnalysisHandle;
+
+    fn sine(freq: f64, sample_rate: u32, duration_s: u32) -> Vec<f32> {
+        let samples = sample_rate as f64 * duration_s as f64;
+        (0..samples as usize)
+            .map(|i| {
+                (2.0 * std::f64::consts::PI * freq * i as f64 / sample_rate as f64).sin() as f32
+                    * 0.5
+            })
+            .collect()
+    }
+
+    /// A pure 440 Hz sine must land on pitch class A (index 9), not fail.
+    #[test]
+    fn chroma_of_a4_sine_peaks_on_pitch_class_a() {
+        let audio = sine(440.0, 48000, 5);
+        let chroma = extract_chroma(&audio, 48000);
+        let peak = (0..12)
+            .max_by(|a, b| {
+                chroma[*a]
+                    .partial_cmp(&chroma[*b])
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .unwrap();
+        assert_eq!(peak, 9, "chroma: {chroma:?}");
+    }
+
+    /// Regression: key detection on real-length audio must not fail anymore
+    /// (the old implementation returned Err("No chroma frames") for every track).
+    #[test]
+    fn detect_key_from_audio_succeeds_on_long_tone() {
+        let audio = sine(440.0, 48000, 20);
+        let handle = AnalysisHandle::new(0);
+        let result = detect_key_from_audio(&audio, 48000, &KeyConfig::default(), &handle).unwrap();
+        assert!(
+            (0.0..=1.0).contains(&result.confidence),
+            "confidence {}",
+            result.confidence
+        );
+    }
+
+    /// Short audio (below one frame) must fall back gracefully, not error.
+    #[test]
+    fn detect_key_from_audio_short_audio_falls_back() {
+        let short = vec![0.0f32; 1024]; // shorter than one 4096-sample frame
+        let handle = AnalysisHandle::new(0);
+        let result = detect_key_from_audio(&short, 48000, &KeyConfig::default(), &handle).unwrap();
+        assert_eq!(result.confidence, 0.0, "no energy => zero confidence");
+    }
+}

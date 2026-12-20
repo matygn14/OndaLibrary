@@ -408,3 +408,35 @@ pub fn quantize_beatgrid_to_grid(grid: &BeatGrid, beat_interval: f64) -> BeatGri
             .collect(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::analysis::types::AnalysisHandle;
+
+    /// Empty onsets must produce an empty grid, not a panic (old code path
+    /// reached `estimate_first_beat`'s `onsets[0]` only through the guarded branch).
+    #[test]
+    fn beatgrid_with_empty_onsets_is_empty() {
+        let handle = AnalysisHandle::new(0);
+        let grid = generate_beatgrid(&[], 128.0, &BeatGridConfig::default(), &handle).unwrap();
+        assert!(grid.beats.is_empty());
+        assert!(grid.downbeats.is_empty());
+    }
+
+    /// A synthetic onset grid (beats every 0.5s) must not panic and must
+    /// produce a reasonable number of beats with downbeats every 4th.
+    #[test]
+    fn beatgrid_with_regular_onsets_produces_beats() {
+        let onsets: Vec<f64> = (0..200).map(|i| i as f64 * 0.5).collect();
+        let handle = AnalysisHandle::new(0);
+        let grid = generate_beatgrid(&onsets, 120.0, &BeatGridConfig::default(), &handle).unwrap();
+        assert!(grid.beats.len() >= 10, "beats: {}", grid.beats.len());
+        assert!(
+            grid.downbeats.len() >= 2,
+            "downbeats: {}",
+            grid.downbeats.len()
+        );
+        assert!(grid.first_beat_offset < 1.0);
+    }
+}
