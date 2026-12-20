@@ -23,6 +23,9 @@ function App() {
       if (p.stage === "complete" || p.message.startsWith("Failed")) {
         setAnalyzing(false);
         setProgressMsg(p.message.startsWith("Failed") ? p.message : "Análisis completado");
+      } else if (p.progress > 0) {
+        // Set analyzing to true when analysis is in progress
+        setAnalyzing(true);
       }
     }).then((unlisten) => {
       unlistenRef.current = unlisten;
@@ -92,7 +95,6 @@ function App() {
         return;
       }
       case "import-playlist": {
-        // Open a file dialog for Rekordbox XML
         const { open } = await import('@tauri-apps/plugin-dialog');
         const path = await open({
           title: "Seleccionar archivo XML de Rekordbox",

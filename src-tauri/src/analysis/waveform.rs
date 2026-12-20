@@ -62,7 +62,8 @@ impl WaveformData {
 
     /// Parse from JSON string
     pub fn from_json(json: &str) -> AppResult<Self> {
-        serde_json::from_str(json).map_err(|e| AppError::Analysis(AnalysisError::WorkerError(e.to_string())))
+        serde_json::from_str(json)
+            .map_err(|e| AppError::Analysis(AnalysisError::WorkerError(e.to_string())))
     }
 }
 

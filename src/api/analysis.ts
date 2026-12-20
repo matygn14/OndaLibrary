@@ -12,23 +12,23 @@ export async function analyzeTrack(
 }
 
 export async function analyzeBatch(
-  trackIds: number[],
-  forceReanalyze: boolean
+  track_ids: number[],
+  force_reanalyze: boolean
 ): Promise<number[]> {
   return invoke<number[]>('analyze_batch', {
-    trackIds,
-    forceReanalyze,
+    track_ids,
+    force_reanalyze,
   });
 }
 
 export async function getAnalysisStatus(
-  trackId: number
+  track_id: number
 ): Promise<AnalysisJob | null> {
-  return invoke<AnalysisJob | null>('get_status', { trackId });
+  return invoke<AnalysisJob | null>('get_status', { track_id });
 }
 
-export async function cancelAnalysis(trackId: number): Promise<void> {
-  return invoke('cancel', { trackId });
+export async function cancelAnalysis(track_id: number): Promise<void> {
+  return invoke('cancel', { track_id });
 }
 
 /**

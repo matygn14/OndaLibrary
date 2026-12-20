@@ -8,7 +8,7 @@ use crate::analysis::types::{
     AnalysisConfig, AnalysisHandle, AnalysisJob, AnalysisProgress, AnalysisResult, AnalysisStage,
     AnalysisStatus, BatchAnalysisRequest,
 };
-use crate::analysis::waveform::{generate_waveform, WaveformConfig};
+use crate::analysis::waveform::{WaveformConfig, generate_waveform};
 use crate::audio::decoder::decode_file;
 use crate::audio::utils::{convert_to_mono, resample_audio};
 use crate::library::repository::TrackRepository;

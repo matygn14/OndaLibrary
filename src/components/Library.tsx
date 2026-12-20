@@ -3,8 +3,10 @@ import type { ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from '@tauri-apps/api/core';
 import type { Track } from "../types/track";
-import type { TrackWithAnalysis } from "../types/track";
+import type { TrackWithAnalysis, AnalysisData, WaveformData } from "../types/track";
 import { listTracks, importFolder, pickImportFolder, importTrack, pickImportTrack, removeTrackFromCollection, getTrackWithAnalysis } from "../api/library";
+import { onAnalysisProgress } from "../api/analysis";
+import type { AnalysisProgress } from "../types/analysis";
 import TrackContextMenu, { type TrackMenuState } from "./TrackContextMenu";
 import ConfirmDialog from "./ConfirmDialog";
 
@@ -18,7 +20,7 @@ interface ColumnDef {
   defaultVisible: boolean;
   /** Extra class on the row cell for this column, if it needs special layout */
   cellClassName?: string;
-  render: (t: Track) => ReactNode;
+  render?: (t: Track) => ReactNode;
 }
 
 const basename = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
@@ -103,7 +105,7 @@ const COLUMNS: ColumnDef[] = [
   { key: "color", label: "Color", width: "0.7fr", defaultVisible: false, render: (t) => (t.color ? <span className="library-color-dot" style={{ backgroundColor: t.color }} title={t.color} /> : "") },
   { key: "my_label", label: "Mi etiqueta", width: "1fr", defaultVisible: false, render: (t) => t.my_label ?? "" },
   { key: "attribute", label: "Atributo", width: "1fr", defaultVisible: false, render: (t) => t.attribute ?? "" },
-  { key: "preview", label: "Vista previa", width: "1fr", defaultVisible: false, render: (t) => t.preview ?? "" },
+  { key: "preview", label: "Vista previa", width: "1fr", defaultVisible: false },
   { key: "hot_cue", label: "Hot Cue", width: "0.8fr", defaultVisible: false, render: () => "" /* populated from cue_points as that feature lands */ },
   { key: "publish_track_info", label: "Publicar información de pista", width: "1.6fr", defaultVisible: false, render: (t) => t.publish_track_info ?? "" },
   { key: "dj_play", label: "Reproducción de DJ", width: "1.2fr", defaultVisible: false, render: (t) => t.dj_play ?? "" },
@@ -279,6 +281,9 @@ interface LibraryProps {
   onTrackSelect: (track: TrackWithAnalysis | null) => void;
 }
 
+// Cached analysis data per track ID, populated on demand
+type AnalysisCache = Map<number, AnalysisData>;
+
 export default function Library({ onTrackSelect }: LibraryProps) {
   const [tracks, setTracks] = useState<Track[]>([]);
   const [total, setTotal] = useState(0);
@@ -292,6 +297,13 @@ export default function Library({ onTrackSelect }: LibraryProps) {
   const [trackMenu, setTrackMenu] = useState<TrackMenuState | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [pendingRemoval, setPendingRemoval] = useState<Track | null>(null);
+  const [analysisCache, setAnalysisCache] = useState<AnalysisCache>(new Map());
+  // Ref mirror kept in sync so render helpers and callbacks can read the
+  // latest cache without forcing dependency churn.
+  const analysisCacheRef = useRef<AnalysisCache>(new Map());
+  useEffect(() => {
+    analysisCacheRef.current = analysisCache;
+  }, [analysisCache]);
   const loadedCountRef = useRef(0);
 
   useEffect(() => {
@@ -315,6 +327,25 @@ export default function Library({ onTrackSelect }: LibraryProps) {
       setTotal(res.total);
       setTracks((prev) => (append ? [...prev, ...res.items] : res.items));
       if (!append) setSearch(q);
+      // Populate analysis cache for newly loaded tracks
+      await Promise.all(res.items.map(async (t) => {
+        const cached = analysisCacheRef.current.get(t.id);
+        if (!cached) {
+          try {
+            const data = await getTrackWithAnalysis(t.id);
+            const analysis = data?.analysis;
+            if (analysis) {
+              setAnalysisCache((prev) => {
+                const next = new Map(prev);
+                next.set(t.id, analysis);
+                return next;
+              });
+            }
+          } catch (e) {
+            console.error(`Failed to fetch analysis for track ${t.id}:`, e);
+          }
+        }
+      }));
     } catch (e) {
       console.error("listTracks failed:", e);
     } finally {
@@ -343,6 +374,34 @@ export default function Library({ onTrackSelect }: LibraryProps) {
       // localStorage unavailable — ignore
     }
   }, [colWidths]);
+
+  // Subscribe to analysis progress events to keep the cache updated
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    (async () => {
+      unlisten = await onAnalysisProgress(async (p: AnalysisProgress) => {
+        // Only store completed analysis data
+        if (p.stage === "complete" && p.progress >= 1.0) {
+          try {
+            const data = await getTrackWithAnalysis(p.track_id);
+            const analysis = data?.analysis;
+            if (analysis) {
+              setAnalysisCache((prev) => {
+                const next = new Map(prev);
+                next.set(p.track_id, analysis);
+                return next;
+              });
+            }
+          } catch (e) {
+            console.error(`Failed to fetch analysis for track ${p.track_id}:`, e);
+          }
+        }
+      });
+    })();
+    return () => {
+      unlisten?.();
+    };
+  }, []);
 
   const setColumnWidth = useCallback((key: string, px: number) => {
     setColWidths((w) => ({
@@ -802,18 +861,58 @@ export default function Library({ onTrackSelect }: LibraryProps) {
                 onContextMenu={(e) => openTrackMenu(e, t)}
                 onDoubleClick={() => loadTrackFromLibrary(t.id)}
               >
-                {visibleCols.map((c) => (
-                  <span
-                    key={c.key}
-                    className={
-                      c.cellClassName
-                        ? `library-cell ${c.cellClassName}`
-                        : "library-cell"
+                {visibleCols.map((c) => {
+                    if (c.key === "preview") {
+                      // Waveform visualization from analysis data
+                      const analysis = analysisCache.get(t.id);
+                      if (analysis && analysis.waveform_json) {
+                        try {
+                          const parsed: WaveformData = JSON.parse(analysis.waveform_json);
+                          const data = parsed?.data;
+                          if (data && data.length > 0) {
+                            // data is interleaved min/max pairs
+                            const maxVal = Math.max(...data);
+                            const minVal = Math.min(...data);
+                            const range = maxVal - minVal || 1;
+                            const visibleBars = Math.min(parsed.buckets, 20);
+                            const barWidth = 1 / visibleBars;
+                            const bars = Array.from({ length: visibleBars }, (_, i) => {
+                              const idx = Math.floor((i * data.length) / visibleBars);
+                              const d = data[idx] ?? minVal;
+                              const height = Math.max(0, Math.round(((d - minVal) / range) * 50));
+                              return (
+                                <div
+                                  key={i}
+                                  style={{
+                                    width: `${barWidth - 2}px`,
+                                    height: `${height}px`,
+                                    background: "rgba(0, 150, 256, 0.6)",
+                                    float: "left",
+                                    marginRight: "2px",
+                                    marginBottom: "2px",
+                                  }}
+                                />
+                              );
+                            });
+                            return (
+                              <span key="preview-waveform" style={{ overflow: "hidden", height: "50px" }}>
+                                {bars}
+                              </span>
+                            );
+                          }
+                        } catch (e) {
+                          console.error("Failed to parse waveform JSON:", e);
+                        }
+                      }
+                      return <span key="preview">{t.preview ?? ""}</span>;
                     }
-                  >
-                    {c.render(t)}
-                  </span>
-                ))}
+                    const className = c.cellClassName
+                      ? `library-cell ${c.cellClassName}`
+                      : "library-cell";
+                    return c.render
+                      ? <span key={c.key} className={className}>{c.render(t)}</span>
+                      : <span key={c.key} className={className}>{""}</span>;
+                  })}
               </div>
             ))}
           </div>
