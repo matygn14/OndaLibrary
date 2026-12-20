@@ -13,19 +13,22 @@ function App() {
   const [menuMsg, setMenuMsg] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [progressMsg, setProgressMsg] = useState("");
+  const [progress, setProgress] = useState(0);
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [playerTrack, setPlayerTrack] = useState<TrackWithAnalysis | null>(null);
   const unlistenRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     onAnalysisProgress((p: AnalysisProgress) => {
-      setProgressMsg(`${p.message} (${Math.round(p.progress * 100)}%)`);
+      setProgress(p.progress);
       if (p.stage === "complete" || p.message.startsWith("Failed")) {
         setAnalyzing(false);
         setProgressMsg(p.message.startsWith("Failed") ? p.message : "Análisis completado");
-      } else if (p.progress > 0) {
-        // Set analyzing to true when analysis is in progress
+      } else {
+        // Any non-terminal event (including the 0.0 start event) flips the footer
+        // into the analyzing state so progress feedback is visible immediately.
         setAnalyzing(true);
+        setProgressMsg(`${p.message} (${Math.round(p.progress * 100)}%)`);
       }
     }).then((unlisten) => {
       unlistenRef.current = unlisten;
@@ -37,6 +40,7 @@ function App() {
 
   const handleAnalyzeLibrary = useCallback(async (force: boolean) => {
     setAnalyzing(true);
+    setProgress(0);
     setProgressMsg("Buscando pistas a analizar…");
     try {
       const unanalyzed = await listTracks({ has_analysis: false }, {
@@ -61,6 +65,7 @@ function App() {
       setProgressMsg(`Analizando ${ids.length} pista(s)…`);
     } catch (e) {
       setAnalyzing(false);
+      setProgress(0);
       setProgressMsg(`Error al iniciar análisis: ${e}`);
     }
   }, []);
@@ -131,8 +136,24 @@ function App() {
         <Library onTrackSelect={setPlayerTrack} />
       </div>
       <footer className="status-bar">
-        <span>{analyzing ? progressMsg || "Analizando…" : menuMsg ?? "Listo"}</span>
-        <span>OndaLibrary</span>
+        <span className="status-bar-text">
+          {analyzing ? progressMsg || "Analizando…" : menuMsg ?? "Listo"}
+        </span>
+        {analyzing && (
+          <div
+            className="status-bar-progress"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(progress * 100)}
+          >
+            <div
+              className="status-bar-progress-fill"
+              style={{ width: `${Math.round(progress * 100)}%` }}
+            />
+          </div>
+        )}
+        <span className="status-bar-brand">OndaLibrary</span>
       </footer>
       <div
         id="waveform-canvas-placeholder"

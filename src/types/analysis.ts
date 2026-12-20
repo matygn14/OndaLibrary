@@ -1,11 +1,11 @@
 // Mirrors src-tauri/src/analysis/types.rs
 
 export type AnalysisStatus =
-  | 'Pending'
-  | 'Running'
-  | 'Completed'
-  | 'Failed'
-  | 'Cancelled';
+  | 'pending'
+  | 'running'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
 
 export type AnalysisStage =
   | 'decoding'
@@ -13,6 +13,7 @@ export type AnalysisStage =
   | 'estimating_tempo'
   | 'detecting_key'
   | 'measuring_loudness'
+  | 'generating_waveform'
   | 'generating_beatgrid'
   | 'saving'
   | 'complete';

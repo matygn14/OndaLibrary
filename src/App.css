@@ -732,6 +732,17 @@ body {
   text-overflow: ellipsis;
 }
 
+.tctx-error {
+  margin: 0 16px 4px;
+  padding: calc(6px * var(--tctx-scale, 1));
+  font-size: calc(11px * var(--tctx-scale, 1));
+  color: var(--danger, #ff5c5c);
+  background: rgba(255, 92, 92, 0.08);
+  border: 1px solid rgba(255, 92, 92, 0.25);
+  border-radius: 4px;
+  line-height: 1.4;
+}
+
 .tctx-item {
   display: flex;
   align-items: center;
@@ -775,12 +786,42 @@ body {
 /* ---- Status bar ---- */
 .status-bar {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
   padding: 6px 12px;
   font-size: 12px;
   color: var(--text-dim);
   background: var(--bg-2);
   border-top: 1px solid var(--border);
+  flex: 0 0 auto;
+}
+
+.status-bar-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-bar-progress {
+  flex: 1 1 auto;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bg-3, #111318);
+  overflow: hidden;
+  max-width: 480px;
+}
+
+.status-bar-progress-fill {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+  transition: width 0.25s ease;
+}
+
+.status-bar-brand {
+  margin-left: auto;
   flex: 0 0 auto;
 }
 

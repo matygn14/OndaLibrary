@@ -223,7 +223,7 @@ fn run_analysis_job(
         track_id,
         stage: AnalysisStage::Decoding,
         progress: 0.0,
-        message: "Starting analysis".to_string(),
+        message: "Iniciando análisis…".to_string(),
     });
 
     // Create analysis handle for cancellation/progress
@@ -238,6 +238,13 @@ fn run_analysis_job(
     let target_sample_rate = 48000;
     handle.set_progress(0.1);
     handle.set_stage(AnalysisStage::Decoding);
+    let _ = progress_tx.send(AnalysisProgress {
+        job_id,
+        track_id,
+        stage: AnalysisStage::Decoding,
+        progress: 0.1,
+        message: "Decodificando audio…".to_string(),
+    });
 
     let decoded = decode_file(&track_path, target_sample_rate)?;
 
@@ -272,6 +279,13 @@ fn run_analysis_job(
     // Generate waveform data from mono audio
     handle.set_progress(0.25);
     handle.set_stage(AnalysisStage::GeneratingWaveform);
+    let _ = progress_tx.send(AnalysisProgress {
+        job_id,
+        track_id,
+        stage: AnalysisStage::GeneratingWaveform,
+        progress: 0.25,
+        message: "Generando forma de onda…".to_string(),
+    });
     let waveform_config = WaveformConfig::default();
     let waveform = generate_waveform(&mono, target_sample_rate, waveform_config.buckets)?;
     let waveform_json = waveform.to_json();
@@ -283,6 +297,13 @@ fn run_analysis_job(
     // Run BPM detection with detailed onsets for beatgrid (uses pre-decoded mono audio)
     handle.set_progress(0.3);
     handle.set_stage(AnalysisStage::ComputingOnsets);
+    let _ = progress_tx.send(AnalysisProgress {
+        job_id,
+        track_id,
+        stage: AnalysisStage::ComputingOnsets,
+        progress: 0.3,
+        message: "Calculando onsets…".to_string(),
+    });
     let bpm_result: BpmResult =
         detect_bpm_detailed_from_audio(&mono, target_sample_rate, &config.into(), &handle)?;
 
@@ -293,6 +314,13 @@ fn run_analysis_job(
     // Run key detection (uses pre-decoded mono audio)
     handle.set_progress(0.5);
     handle.set_stage(AnalysisStage::DetectingKey);
+    let _ = progress_tx.send(AnalysisProgress {
+        job_id,
+        track_id,
+        stage: AnalysisStage::DetectingKey,
+        progress: 0.5,
+        message: "Detectando tono…".to_string(),
+    });
     let key_result = detect_key_from_audio(&mono, target_sample_rate, &config.into(), &handle)?;
 
     if handle.is_cancelled() {
@@ -302,6 +330,13 @@ fn run_analysis_job(
     // Run loudness measurement (uses original interleaved audio for multi-channel analysis)
     handle.set_progress(0.7);
     handle.set_stage(AnalysisStage::MeasuringLoudness);
+    let _ = progress_tx.send(AnalysisProgress {
+        job_id,
+        track_id,
+        stage: AnalysisStage::MeasuringLoudness,
+        progress: 0.7,
+        message: "Midiendo loudness…".to_string(),
+    });
     let loudness = measure_loudness_from_audio(
         &audio, // Use original interleaved audio for multi-channel loudness
         target_sample_rate,
@@ -316,6 +351,14 @@ fn run_analysis_job(
 
     // Generate beatgrid using onsets from BPM detection
     handle.set_progress(0.85);
+    handle.set_stage(AnalysisStage::GeneratingBeatgrid);
+    let _ = progress_tx.send(AnalysisProgress {
+        job_id,
+        track_id,
+        stage: AnalysisStage::GeneratingBeatgrid,
+        progress: 0.85,
+        message: "Generando beatgrid…".to_string(),
+    });
     let beatgrid_config: BeatGridConfig = config.into();
     let beatgrid = generate_beatgrid(
         &bpm_result.onsets,
@@ -347,7 +390,7 @@ fn run_analysis_job(
         track_id,
         stage: AnalysisStage::Saving,
         progress: 0.95,
-        message: "Saving analysis to database".to_string(),
+        message: "Guardando análisis en la base de datos…".to_string(),
     });
 
     let beatgrid_json = serde_json::to_string(&result.beatgrid).unwrap_or_default();
@@ -381,7 +424,7 @@ fn run_analysis_job(
         track_id,
         stage: AnalysisStage::Complete,
         progress: 1.0,
-        message: "Analysis complete".to_string(),
+        message: "Análisis completado".to_string(),
     });
 
     Ok(())

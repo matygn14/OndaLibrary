@@ -187,10 +187,10 @@ impl AnalysisHandle {
             2 => AnalysisStage::EstimatingTempo,
             3 => AnalysisStage::DetectingKey,
             4 => AnalysisStage::MeasuringLoudness,
-            5 => AnalysisStage::GeneratingBeatgrid,
-            6 => AnalysisStage::Saving,
-            7 => AnalysisStage::Complete,
-            _ => AnalysisStage::Decoding,
+            5 => AnalysisStage::GeneratingWaveform,
+            6 => AnalysisStage::GeneratingBeatgrid,
+            7 => AnalysisStage::Saving,
+            _ => AnalysisStage::Complete,
         }
     }
 }

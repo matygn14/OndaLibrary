@@ -76,6 +76,7 @@ export default function TrackContextMenu({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [analyzing, setAnalyzing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   // Close on Escape
   useEffect(() => {
@@ -146,17 +147,22 @@ export default function TrackContextMenu({
   }, [x, y]);
 
   const handleAnalyzeTrack = async () => {
-    if (!track.path) return;
+    if (!track.path) {
+      setError("La pista no tiene ruta para analizar");
+      return;
+    }
+    setError(null);
     setAnalyzing(true);
     try {
       const jobId = await analyzeTrack(track.id, track.path);
       console.log(`Started analysis job ${jobId} for track ${track.id}`);
-      // Optionally: notify parent to refresh track list or update track state
-    } catch (err) {
-      console.error('Failed to start analysis:', err);
-    } finally {
-      setAnalyzing(false);
+      // Progress (y cualquier fallo posterior) se muestra en la barra de estado.
       onClose();
+    } catch (err) {
+      console.error("Failed to start analysis:", err);
+      setError(`Error al iniciar el análisis: ${err instanceof Error ? err.message : String(err)}`);
+      setAnalyzing(false);
+      // El menú se queda abierto para que el usuario vea el error.
     }
   };
 
@@ -171,10 +177,12 @@ export default function TrackContextMenu({
       <div className="tctx-header" title={track.path}>
         {track.title ?? basename(track.path)}
       </div>
+      {error && <div className="tctx-error">{error}</div>}
       {TRACK_MENU_ITEMS.map((item, i) => {
         if (item.type === "separator") {
           return <div key={`sep-${i}`} className="tctx-sep" />;
         }
+        const isAnalyze = item.label === "Analizar pista";
         return (
           <button
             key={item.label}
@@ -185,12 +193,14 @@ export default function TrackContextMenu({
             }
             disabled={
               item.disabled ||
-              (item.label === "Analizar pista" && analyzing)
+              (isAnalyze && (analyzing || !!error))
             }
             onClick={async () => {
-              if (item.label === "Analizar pista") {
+              if (isAnalyze) {
                 await handleAnalyzeTrack();
-              } else if (
+                return;
+              }
+              if (
                 item.label === REMOVE_FROM_COLLECTION &&
                 onRemoveFromCollection
               ) {
@@ -199,7 +209,9 @@ export default function TrackContextMenu({
               onClose();
             }}
           >
-            <span className="tctx-label">{item.label}</span>
+            <span className="tctx-label">
+              {isAnalyze && analyzing ? "Analizando…" : item.label}
+            </span>
             {item.hasSubmenu && <span className="tctx-arrow">▸</span>}
           </button>
         );
