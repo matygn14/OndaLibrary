@@ -128,7 +128,7 @@ export default function Player({ trackId, trackData }: PlayerProps) {
 
   // Play/pause with Tauri audio preview
   const handlePlayPause = async () => {
-    if (!track) return;
+    if (!track || !track.track) return;
 
     if (playing) {
       // Pause
@@ -136,7 +136,7 @@ export default function Player({ trackId, trackData }: PlayerProps) {
       setPlaying(false);
     } else {
       // Play
-      if (track.track.path) {
+      if (track?.track?.path) {
         try {
           await invoke('preview_play', {
             trackId: track.track.id,
@@ -188,7 +188,8 @@ export default function Player({ trackId, trackData }: PlayerProps) {
         if (pos !== null) {
           setPositionMs(pos);
           // Check if track ended
-          if (track.track.duration_ms > 0 && pos >= track.track.duration_ms) {
+          const durationMs = track?.track?.duration_ms ?? 0;
+          if (durationMs > 0 && pos >= durationMs) {
             setPlaying(false);
             setPositionMs(0);
             invoke('preview_stop');
@@ -285,21 +286,21 @@ export default function Player({ trackId, trackData }: PlayerProps) {
     transporte: "Transporte",
   };
 
-  const durationMs = track?.track.duration_ms ?? 0;
+  const durationMs = track?.track?.duration_ms ?? 0;
 
   return (
     <section className="player">
       <div className="player-info">
         <div className="player-artwork" aria-hidden="true">
-          {track?.track.album && (
+          {track?.track?.album && (
             // Album artwork placeholder - in real implementation would load from metadata
             <div className="player-artwork-placeholder">♪</div>
           )}
         </div>
         <div className="player-meta">
-          <div className="player-title">{track?.track.title ?? "—"}</div>
+          <div className="player-title">{track?.track?.title ?? "—"}</div>
           <div className="player-artist">
-            {track?.track.artist ?? (loading ? "Cargando…" : "Sin pista cargada")}
+            {track?.track?.artist ?? (loading ? "Cargando…" : "Sin pista cargada")}
           </div>
         </div>
       </div>
