@@ -240,7 +240,7 @@ fn detect_onsets(
     let mut onsets: Vec<f64> = Vec::new();
     let history_len = 43; // ~0.42s at 102.4 Hz frame rate
     let mut history: VecDeque<f32> = VecDeque::with_capacity(history_len);
-    let mut last_onset_frame: i64 = i64::MIN;
+    let mut last_onset_frame: Option<i64> = None;
 
     for (f, &v) in flux.iter().enumerate() {
         if history.len() >= 43 {
@@ -250,12 +250,19 @@ fn detect_onsets(
             let std = var.sqrt();
             let thr = mean + 1.5 * std;
             if v > thr && v > threshold * 0.1 {
-                // Refractory: min interval of 60 / max_bpm ≈ 0.3s → ~31 frames
+                // Refractory: min interval of 60 / max_bpm ≈ 0.3s → ~31 frames.
+                // `last_onset_frame` is an `Option` (not an `i64::MIN` sentinel)
+                // so the distance check can never overflow on the first onset.
                 const REFRACTORY: i64 = 31;
-                if f as i64 - last_onset_frame >= REFRACTORY {
-                    let time = f as f64 * hop_size as f64 / sample_rate as f64;
+                let f_i = f as i64;
+                let passes = match last_onset_frame {
+                    None => true,
+                    Some(last) => f_i - last >= REFRACTORY,
+                };
+                if passes {
+                    let time = f_i as f64 * hop_size as f64 / sample_rate as f64;
                     onsets.push(time);
-                    last_onset_frame = f as i64;
+                    last_onset_frame = Some(f_i);
                 }
             }
         }
@@ -449,4 +456,71 @@ fn estimate_first_beat(onsets: &[f64], beat_interval: f64) -> f64 {
     }
 
     best_onset
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 8 s de transientes percusivos (0.5 s de intervalo) que generan onsets
+    /// reales: el *primer* onset ejercita el camino del sentinel
+    /// `last_onset_frame` (antes `i64::MIN`, que desbordaba la resta en
+    /// `f as i64 - last_onset_frame`).
+    fn transient_audio() -> Vec<f32> {
+        let sr = 48000.0_f64;
+        let seconds = 8.0;
+        let len = (sr * seconds) as usize;
+        let mut audio = vec![0.0f32; len];
+        let gap = 0.5;
+        let burst_dur = 0.05;
+        let (mut t, mut i_burst) = (0.25, 0);
+        while t < seconds {
+            let start = (t * sr) as usize;
+            let end = std::cmp::min(start + (burst_dur * sr) as usize, len);
+            let freq = 60.0 + 40.0 * i_burst as f64;
+            for (k, s) in audio[start..end].iter_mut().enumerate() {
+                let tt = k as f64 / sr;
+                // Envelope: ataque rápido + decaimiento exponencial → onset fuerte
+                let env = (-40.0 * tt).exp();
+                let sample = (40.0 * std::f64::consts::PI * freq * tt).sin() * env * 0.5;
+                *s = sample as f32;
+            }
+            i_burst += 1;
+            t += gap;
+        }
+        audio
+    }
+
+    #[test]
+    fn detect_onsets_no_panic_on_first_onset() {
+        let audio = transient_audio();
+        let handle = AnalysisHandle::new(1);
+        let onsets = detect_onsets(&audio, 48000, 0.3, &handle).unwrap();
+
+        // Hay transientes suficientes como para detectar varios onsets
+        assert!(
+            onsets.len() >= 8,
+            "se esperaban al menos 8 onsets, se detectaron {}",
+            onsets.len()
+        );
+        // Los onsets son estrictamente crecientes
+        for pair in onsets.windows(2) {
+            assert!(pair[1] > pair[0]);
+        }
+    }
+
+    #[test]
+    fn detect_onsets_respects_refractory() {
+        let audio = transient_audio();
+        let handle = AnalysisHandle::new(1);
+        let onsets = detect_onsets(&audio, 48000, 0.3, &handle).unwrap();
+        // Intervalo mínimo (refractario) ≈ 31 frames * 512 / 48000 s
+        const MIN_SPACING: f64 = 31.0 * 512.0 / 48000.0;
+        for pair in onsets.windows(2) {
+            assert!(
+                pair[1] - pair[0] >= MIN_SPACING - 1e-9,
+                "onsets {pair:?} violan el periodo refractario"
+            );
+        }
+    }
 }
