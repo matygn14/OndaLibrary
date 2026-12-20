@@ -279,12 +279,14 @@ const PAGE_SIZE = 500;
 
 interface LibraryProps {
   onTrackSelect: (track: TrackWithAnalysis | null) => void;
+  /** Called when the user starts analyzing a track from the context menu. */
+  onAnalysisStarted?: (trackTitle: string) => void;
 }
 
 // Cached analysis data per track ID, populated on demand
 type AnalysisCache = Map<number, AnalysisData>;
 
-export default function Library({ onTrackSelect }: LibraryProps) {
+export default function Library({ onTrackSelect, onAnalysisStarted }: LibraryProps) {
   const [tracks, setTracks] = useState<Track[]>([]);
   const [total, setTotal] = useState(0);
   const [query, setQuery] = useState("");
@@ -944,6 +946,7 @@ export default function Library({ onTrackSelect }: LibraryProps) {
           y={trackMenu.y}
           track={trackMenu.track}
           onClose={() => setTrackMenu(null)}
+          onAnalysisStarted={onAnalysisStarted}
           onRemoveFromCollection={(t) => {
             setTrackMenu(null);
             requestRemoveFromCollection(t);

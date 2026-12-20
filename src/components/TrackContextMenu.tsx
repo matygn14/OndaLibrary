@@ -65,12 +65,15 @@ export default function TrackContextMenu({
   y,
   track,
   onClose,
+  onAnalysisStarted,
   onRemoveFromCollection,
 }: {
   x: number;
   y: number;
   track: Track;
   onClose: () => void;
+  /** Notifies the parent (footer) that a track analysis just started. */
+  onAnalysisStarted?: (trackTitle: string) => void;
   /** Enables "Quitar de la colección"; when omitted the item is disabled. */
   onRemoveFromCollection?: (track: Track) => void;
 }) {
@@ -156,6 +159,9 @@ export default function TrackContextMenu({
     try {
       const jobId = await analyzeTrack(track.id, track.path);
       console.log(`Started analysis job ${jobId} for track ${track.id}`);
+      // Hacer visible en el footer que el análisis arrancó, aunque aún no lleguen
+      // los eventos de progreso.
+      onAnalysisStarted?.(track.title ?? basename(track.path));
       // Progress (y cualquier fallo posterior) se muestra en la barra de estado.
       onClose();
     } catch (err) {

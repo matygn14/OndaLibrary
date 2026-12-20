@@ -30,9 +30,15 @@ function App() {
         setAnalyzing(true);
         setProgressMsg(`${p.message} (${Math.round(p.progress * 100)}%)`);
       }
-    }).then((unlisten) => {
-      unlistenRef.current = unlisten;
-    });
+    })
+      .then((unlisten) => {
+        unlistenRef.current = unlisten;
+      })
+      .catch((err) => {
+        // A silent failure here means no analysis events ever reach the UI; surface it.
+        console.error("No se pudo suscribir a los eventos de análisis:", err);
+        setMenuMsg("No se habilitó la barra de progreso de análisis");
+      });
     return () => {
       unlistenRef.current?.();
     };
@@ -68,6 +74,12 @@ function App() {
       setProgress(0);
       setProgressMsg(`Error al iniciar análisis: ${e}`);
     }
+  }, []);
+
+  const handleAnalyzeTrackStarted = useCallback((trackTitle: string) => {
+    setAnalyzing(true);
+    setProgress(0);
+    setProgressMsg(`Analizando «${trackTitle}»…`);
   }, []);
 
   const handleAction = async (action: MenuAction) => {
@@ -133,7 +145,7 @@ function App() {
       <TopMenuBar onAction={handleAction} />
       <div className="main">
         <Player trackId={undefined} trackData={playerTrack as TrackWithAnalysis | undefined} />
-        <Library onTrackSelect={setPlayerTrack} />
+        <Library onTrackSelect={setPlayerTrack} onAnalysisStarted={handleAnalyzeTrackStarted} />
       </div>
       <footer className="status-bar">
         <span className="status-bar-text">

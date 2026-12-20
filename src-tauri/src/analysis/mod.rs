@@ -154,6 +154,14 @@ pub fn init_analysis(app: &tauri::App, threads: usize, config: AnalysisConfig) -
     tauri::async_runtime::spawn(async move {
         let mut rx = rx;
         while let Some(progress) = rx.recv().await {
+            eprintln!(
+                "[analysis-progress] job {} track {} stage {:?} {:.0}% {}",
+                progress.job_id,
+                progress.track_id,
+                progress.stage,
+                progress.progress * 100.0,
+                progress.message
+            );
             let _ = app_handle.emit("analysis-progress", progress);
         }
     });
