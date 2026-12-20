@@ -9,6 +9,8 @@ import { onAnalysisProgress } from "../api/analysis";
 import type { AnalysisProgress } from "../types/analysis";
 import TrackContextMenu, { type TrackMenuState } from "./TrackContextMenu";
 import ConfirmDialog from "./ConfirmDialog";
+// [DEBUG] Panel temporal de progreso del análisis; se borra con el botón.
+import AnalyzeDebugPanel from "./AnalyzeDebugPanel";
 
 // ===== Column registry =====
 
@@ -301,6 +303,8 @@ export default function Library({ onTrackSelect, onAnalysisStarted, onAnalysisFa
   const [trackMenu, setTrackMenu] = useState<TrackMenuState | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [pendingRemoval, setPendingRemoval] = useState<Track | null>(null);
+  // [DEBUG] ventana de progreso del análisis — temporal, se borra.
+  const [debugAnalyze, setDebugAnalyze] = useState(false);
   const [analysisCache, setAnalysisCache] = useState<AnalysisCache>(new Map());
   // Ref mirror kept in sync so render helpers and callbacks can read the
   // latest cache without forcing dependency churn.
@@ -807,6 +811,14 @@ export default function Library({ onTrackSelect, onAnalysisStarted, onAnalysisFa
         >
           {importing ? "Importando…" : "Importar pista…"}
         </button>
+        {/* [DEBUG] Botón temporal de análisis con ventana de progreso; se borra. */}
+        <button
+          className="library-btn"
+          title="Lanzar análisis de todas las pistas y ver el progreso (debug)"
+          onClick={() => setDebugAnalyze(true)}
+        >
+          Analizar
+        </button>
       </div>
 
       <div
@@ -983,6 +995,9 @@ export default function Library({ onTrackSelect, onAnalysisStarted, onAnalysisFa
           onCancel={handleRemoveCancel}
         />
       )}
+
+      {/* [DEBUG] Panel temporal de progreso del análisis; se borra. */}
+      {debugAnalyze && <AnalyzeDebugPanel onClose={() => setDebugAnalyze(false)} />}
     </section>
   );
 }
