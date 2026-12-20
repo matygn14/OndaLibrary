@@ -82,6 +82,15 @@ function App() {
     setProgressMsg(`Analizando «${trackTitle}»…`);
   }, []);
 
+  // Analysis failed to start (e.g. worker not initialized): stop the
+  // spinner and keep the error visible in the footer.
+  const handleAnalyzeTrackFailed = useCallback((message: string) => {
+    setAnalyzing(false);
+    setProgress(0);
+    setProgressMsg("");
+    setMenuMsg(message);
+  }, []);
+
   const handleAction = async (action: MenuAction) => {
     switch (action) {
       case "analyze-library":
@@ -145,7 +154,7 @@ function App() {
       <TopMenuBar onAction={handleAction} />
       <div className="main">
         <Player trackId={undefined} trackData={playerTrack as TrackWithAnalysis | undefined} />
-        <Library onTrackSelect={setPlayerTrack} onAnalysisStarted={handleAnalyzeTrackStarted} />
+        <Library onTrackSelect={setPlayerTrack} onAnalysisStarted={handleAnalyzeTrackStarted} onAnalysisFailed={handleAnalyzeTrackFailed} />
       </div>
       <footer className="status-bar">
         <span className="status-bar-text">
@@ -167,10 +176,6 @@ function App() {
         )}
         <span className="status-bar-brand">OndaLibrary</span>
       </footer>
-      <div
-        id="waveform-canvas-placeholder"
-        style={{ display: "none" }}
-      />
       <PreferencesDialog open={prefsOpen} onClose={() => setPrefsOpen(false)} />
     </div>
   );

@@ -310,6 +310,14 @@ export default function Player({ trackId, trackData }: PlayerProps) {
           className="player-waveform-canvas"
           aria-label="Audio waveform"
         />
+        {/* Visible hint when the track has no analysis yet: the waveform
+            stays empty until an analysis job completes and the track is
+            reloaded. */}
+        {track && !track.analysis && (
+          <div className="player-waveform-hint">
+            {loading ? "Cargando…" : "Sin análisis — usa el menú «Analizar pista»"}
+          </div>
+        )}
         {/* Beat grid markers (shown when Grid is selected) */}
         {selectedMenu === "grid" && beatGrid && (
           <>
@@ -324,19 +332,19 @@ export default function Player({ trackId, trackData }: PlayerProps) {
                 title={`Downbeat ${index + 1} - ${fmt(downbeatTime * 1000)}`}
               />
             ))}
-            {/* Regular beat markers */}
-            {beatGrid.beats.map((beatTime, index) => (
-              // Don't render a marker at downbeat positions (they're already rendered above)
-              !beatGrid.downbeats.some(db => Math.abs(db - beatTime) < 0.01) && (
-                <div
-                  key={`beat-${index}`}
-                  className="beat-marker beat-marker-beat"
-                  style={{
-                    left: `${getBeatPosition(beatTime, durationMs)}%`,
-                  }}
-                  title={`Beat ${index + 1} - ${fmt(beatTime * 1000)}`}
-                />
-              )
+            {/* Regular beat markers (downbeat positions are skipped) */}
+            {beatGrid.beats.filter(
+              (beatTime) =>
+                !beatGrid.downbeats.some((db) => Math.abs(db - beatTime) < 0.01)
+            ).map((beatTime, index) => (
+              <div
+                key={`beat-${index}`}
+                className="beat-marker beat-marker-beat"
+                style={{
+                  left: `${getBeatPosition(beatTime, durationMs)}%`,
+                }}
+                title={`Beat ${index + 1} - ${fmt(beatTime * 1000)}`}
+              />
             ))}
           </>
         )}

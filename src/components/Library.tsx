@@ -281,12 +281,14 @@ interface LibraryProps {
   onTrackSelect: (track: TrackWithAnalysis | null) => void;
   /** Called when the user starts analyzing a track from the context menu. */
   onAnalysisStarted?: (trackTitle: string) => void;
+  /** Called when an analysis attempt fails to start (visible feedback). */
+  onAnalysisFailed?: (message: string) => void;
 }
 
 // Cached analysis data per track ID, populated on demand
 type AnalysisCache = Map<number, AnalysisData>;
 
-export default function Library({ onTrackSelect, onAnalysisStarted }: LibraryProps) {
+export default function Library({ onTrackSelect, onAnalysisStarted, onAnalysisFailed }: LibraryProps) {
   const [tracks, setTracks] = useState<Track[]>([]);
   const [total, setTotal] = useState(0);
   const [query, setQuery] = useState("");
@@ -622,8 +624,17 @@ export default function Library({ onTrackSelect, onAnalysisStarted }: LibraryPro
               track_id: data.track.id,
               path: data.track.path,
             });
+            // Make the footer react to auto-analysis just like the context
+            // menu does, so the user gets immediate visible feedback.
+            onAnalysisStarted?.(data.track.title ?? basename(data.track.path));
             console.log(`Started analysis job ${jobId} for track ${data.track.id}`);
           } catch (err) {
+            // A silent failure here is what made "the analysis never
+            // starts" look invisible; report it through the same
+            // feedback channel.
+            onAnalysisFailed?.(
+              `No se pudo iniciar el análisis de «${data.track.title ?? basename(data.track.path)}»`
+            );
             console.error('Failed to start analysis:', err);
           }
         }
@@ -632,7 +643,7 @@ export default function Library({ onTrackSelect, onAnalysisStarted }: LibraryPro
     } catch (e) {
       console.error("Failed to load track from library:", e);
     }
-  }, [onTrackSelect]);
+  }, [onTrackSelect, onAnalysisStarted, onAnalysisFailed]);
 
   // ===== "Quitar de la colección" =====
   // The user's answer to "¿eliminar también el archivo?" is remembered in
@@ -872,9 +883,16 @@ export default function Library({ onTrackSelect, onAnalysisStarted }: LibraryPro
                           const parsed: WaveformData = JSON.parse(analysis.waveform_json);
                           const data = parsed?.data;
                           if (data && data.length > 0) {
-                            // data is interleaved min/max pairs
-                            const maxVal = Math.max(...data);
-                            const minVal = Math.min(...data);
+                            // data is interleaved min/max pairs. A loop keeps
+                            // this cheap: spreading 4000 floats into
+                            // Math.max/Min blows the call stack on big tracks.
+                            let maxVal = data[0] ?? 0;
+                            let minVal = data[0] ?? 0;
+                            for (let i = 1; i < data.length; i++) {
+                              const v = data[i];
+                              if (v > maxVal) maxVal = v;
+                              if (v < minVal) minVal = v;
+                            }
                             const range = maxVal - minVal || 1;
                             const visibleBars = Math.min(parsed.buckets, 20);
                             const barWidth = 1 / visibleBars;
