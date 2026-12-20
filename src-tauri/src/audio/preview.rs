@@ -140,6 +140,10 @@ impl PreviewPlayer {
             handle.set_position_ms(start_ms);
         }
 
+        // Mark as playing BEFORE starting the stream so the callback
+        // actually produces audio and advances the position.
+        handle.set_playing(true);
+
         // Clone data for the stream callback
         let decoded_data = Arc::new(decoded.data.clone());
         let handle_arc = Arc::new(handle);

@@ -16,6 +16,7 @@ function App() {
   const [progress, setProgress] = useState(0);
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [playerTrack, setPlayerTrack] = useState<TrackWithAnalysis | null>(null);
+  const [debugEnabled, setDebugEnabled] = useState(false);
   const unlistenRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -153,7 +154,7 @@ function App() {
     <div className="app">
       <TopMenuBar onAction={handleAction} />
       <div className="main">
-        <Player trackId={undefined} trackData={playerTrack as TrackWithAnalysis | undefined} />
+        <Player trackId={undefined} trackData={playerTrack as TrackWithAnalysis | undefined} debugEnabled={debugEnabled} />
         <Library onTrackSelect={setPlayerTrack} onAnalysisStarted={handleAnalyzeTrackStarted} onAnalysisFailed={handleAnalyzeTrackFailed} />
       </div>
       <footer className="status-bar">
@@ -175,6 +176,13 @@ function App() {
           </div>
         )}
         <span className="status-bar-brand">OndaLibrary</span>
+        <button
+          className="status-bar-btn"
+          onClick={() => setDebugEnabled(!debugEnabled)}
+          title="Modo debug"
+        >
+          {debugEnabled ? "Debug ON" : "Debug OFF"}
+        </button>
       </footer>
       <PreferencesDialog open={prefsOpen} onClose={() => setPrefsOpen(false)} />
     </div>

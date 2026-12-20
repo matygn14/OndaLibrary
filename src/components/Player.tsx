@@ -30,9 +30,12 @@ interface PlayerProps {
   trackId?: number;
   /** Optional track data to load directly (from library double-click) */
   trackData?: TrackWithAnalysis;
+  /** Debug window toggle */
+  debugEnabled?: boolean;
 }
 
-export default function Player({ trackId, trackData }: PlayerProps) {
+export default function Player({ trackId, trackData, debugEnabled = false }: PlayerProps) {
+  const [debugInfo, setDebugInfo] = useState<string>("Debug: Disabled");
   const [playing, setPlaying] = useState(false);
   const [positionMs, setPositionMs] = useState(0);
   const [cuePositionMs, setCuePositionMs] = useState<number | null>(null);
@@ -49,6 +52,7 @@ export default function Player({ trackId, trackData }: PlayerProps) {
   // Load track data when trackId or trackData changes
   const loadTrack = useCallback(async (id?: number, trackData?: TrackWithAnalysis) => {
     setLoading(true);
+    setDebugInfo("Loading track...");
     try {
       let data: TrackWithAnalysis | null;
       if (trackData) {
@@ -60,6 +64,7 @@ export default function Player({ trackId, trackData }: PlayerProps) {
       }
       if (data) {
         setTrack(data);
+        setDebugInfo(`Loaded track: ${data.track.title}`);
         // Defer JSON parsing of large analysis data (beatgrid, waveform)
         // to avoid blocking the main thread during track load.
         // The data will be parsed on first access via useEffect below.
@@ -75,6 +80,7 @@ export default function Player({ trackId, trackData }: PlayerProps) {
       setTrack(null);
       setBeatGrid(null);
       setWaveform(null);
+      setDebugInfo(`Error loading track: ${e}`);
     } finally {
       setLoading(false);
     }
@@ -108,8 +114,10 @@ export default function Player({ trackId, trackData }: PlayerProps) {
         beat_details: parsed.beat_details ?? [],
       };
       setBeatGrid(bg);
+      setDebugInfo(`Beat grid parsed: ${bg.bpm} BPM`);
     } catch {
       setBeatGrid(null);
+      setDebugInfo("Failed to parse beat grid");
     }
   }, [track?.analysis?.beatgrid_json, beatGrid, track?.analysis]);
 
@@ -121,8 +129,10 @@ export default function Player({ trackId, trackData }: PlayerProps) {
       // Guard: ensure data array exists; if missing, treat as empty waveform
       const wf: WaveformData = { buckets: parsed.buckets, sample_rate: parsed.sample_rate, duration_secs: parsed.duration_secs, data: parsed.data ?? [] };
       setWaveform(wf);
+      setDebugInfo(`Waveform parsed: ${wf.buckets} buckets`);
     } catch {
       setWaveform(null);
+      setDebugInfo("Failed to parse waveform");
     }
   }, [track?.analysis?.waveform_json, waveform, track?.analysis]);
 
@@ -130,13 +140,17 @@ export default function Player({ trackId, trackData }: PlayerProps) {
   const handlePlayPause = async () => {
     if (!track || !track.track) return;
 
+    setDebugInfo("Play/pause clicked");
     if (playing) {
       // Pause
+      setDebugInfo("Pausing...");
       await invoke('preview_pause');
       setPlaying(false);
+      setDebugInfo("Paused");
     } else {
       // Play
       if (track?.track?.path) {
+        setDebugInfo("Starting playback...");
         try {
           await invoke('preview_play', {
             trackId: track.track.id,
@@ -144,8 +158,10 @@ export default function Player({ trackId, trackData }: PlayerProps) {
             startMs: positionMs > 0 ? positionMs : undefined,
           });
           setPlaying(true);
+          setDebugInfo("Playing");
         } catch (e) {
           console.error('Failed to start playback:', e);
+          setDebugInfo(`Playback error: ${e}`);
           // If playback fails due to missing analysis, trigger analysis
           if (!track.analysis) {
             setLoading(true);
@@ -155,8 +171,10 @@ export default function Player({ trackId, trackData }: PlayerProps) {
                 path: track.track.path,
               });
               console.log(`Started analysis job ${jobId} for track ${track.track.id}`);
+              setDebugInfo(`Analysis job started: ${jobId}`);
             } catch (err) {
               console.error('Failed to start analysis:', err);
+              setDebugInfo(`Analysis error: ${err}`);
               setLoading(false);
             }
           }
@@ -187,12 +205,14 @@ export default function Player({ trackId, trackData }: PlayerProps) {
         const pos = await invoke<number | null>('preview_position');
         if (pos !== null) {
           setPositionMs(pos);
+          setDebugInfo(`Position updated: ${pos}ms`);
           // Check if track ended
           const durationMs = track?.track?.duration_ms ?? 0;
           if (durationMs > 0 && pos >= durationMs) {
             setPlaying(false);
             setPositionMs(0);
             invoke('preview_stop');
+            setDebugInfo("Track finished playing");
           }
         }
       } catch {
@@ -358,12 +378,18 @@ export default function Player({ trackId, trackData }: PlayerProps) {
           />
         </div>
 
-        {/* Playhead position */}
-        {durationMs > 0 && (
-          <div
-            className="player-playhead"
-            style={{ left: `${Math.min((positionMs / durationMs) * 100, 100)}%` }}
-          />
+        {/* Debug window */}
+        {debugEnabled && (
+          <div className="player-debug">
+            <div>Debug Info:</div>
+            <div>{debugInfo}</div>
+            <div>Status: {playing ? "PLAYING" : "PAUSED"}</div>
+            {track?.track && (
+              <div>
+                Track: {track.track.title} - {track.track.artist}
+              </div>
+            )}
+          </div>
         )}
       </div>
 
