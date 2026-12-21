@@ -20,6 +20,8 @@ pub fn run_migrations(conn: &mut Connection) -> AppResult<()> {
         M::up(include_str!("migrations/006_track_extra.sql")),
         // Migration 7: Add waveform column to analysis table
         M::up(include_str!("migrations/007_waveform.sql")),
+        // Migration 8: Add band energy column to analysis table
+        M::up(include_str!("migrations/008_band_energy.sql")),
     ]);
 
     migrations

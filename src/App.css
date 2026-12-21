@@ -1066,6 +1066,55 @@ body {
   font-size: 13px;
 }
 
+.prefs-checklist {
+  display: grid;
+  gap: 8px;
+}
+
+.prefs-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.prefs-check input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.prefs-check-box {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--bg);
+  font-size: 13px;
+  font-weight: 700;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.prefs-check input:checked + .prefs-check-box {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.prefs-check input:focus-visible + .prefs-check-box {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.prefs-check-label {
+  font-size: 13px;
+}
+
 .prefs-slider-head {
   display: flex;
   align-items: baseline;

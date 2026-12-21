@@ -42,6 +42,8 @@ pub struct AnalysisResult {
     pub loudness_lufs: f32,
     pub loudness_true_peak: f32,
     pub waveform_json: String,
+    #[serde(default)]
+    pub band_energy_json: String,
     pub analyzed_at: DateTime<Utc>,
 }
 
@@ -205,6 +207,8 @@ pub struct StoredAnalysis {
     pub key_confidence: f32,
     pub beatgrid_json: String,
     pub waveform_json: String,
+    #[serde(default)]
+    pub band_energy_json: String,
     pub loudness_lufs: f32,
     pub loudness_true_peak: f32,
     pub analyzed_at: DateTime<Utc>,

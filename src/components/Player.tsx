@@ -1,11 +1,34 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { invoke } from '@tauri-apps/api/core';
 import { getTrackWithAnalysis } from '../api/library';
-import type { TrackWithAnalysis, WaveformData } from '../types/track';
+import { getSettings } from '../api/settings';
+import type { TrackWithAnalysis, WaveformData, BandEnergies } from '../types/track';
 
 const fmt = (ms: number) => {
   const s = Math.floor(ms / 1000);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+type WaveformColor = "blue" | "rgb" | "3band";
+
+/** Linearly interpolate two rgb triplets, returns an "rgb(r,g,b)" string. */
+const lerpColor = (
+  from: [number, number, number],
+  to: [number, number, number],
+  t: number
+): string => {
+  const k = t < 0 ? 0 : t > 1 ? 1 : t;
+  const r = Math.round(from[0] + (to[0] - from[0]) * k);
+  const g = Math.round(from[1] + (to[1] - from[1]) * k);
+  const b = Math.round(from[2] + (to[2] - from[2]) * k);
+  return `rgb(${r},${g},${b})`;
+};
+
+/** The three 3-Band envelope colors (low=blue, mid=amber, high=white). */
+const BAND_COLORS = {
+  low: "rgb(37,99,235)",
+  mid: "rgb(245,158,11)",
+  high: "rgb(255,255,255)",
 };
 
 type MenuOption = "grid" | "cue" | "transporte";
@@ -45,6 +68,8 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
   const [artworkError, setArtworkError] = useState(false);
   const [beatGrid, setBeatGrid] = useState<BeatGrid | null>(null);
   const [waveform, setWaveform] = useState<WaveformData | null>(null);
+  const [bandEnergies, setBandEnergies] = useState<BandEnergies | null>(null);
+  const [waveformColor, setWaveformColor] = useState<WaveformColor>('blue');
   const [loading, setLoading] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const waveformCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -67,21 +92,24 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
         setTrack(data);
         setArtworkError(false);
         setDebugInfo(`Loaded track: ${data.track.title}`);
-        // Defer JSON parsing of large analysis data (beatgrid, waveform)
-        // to avoid blocking the main thread during track load.
+        // Defer JSON parsing of large analysis data (beatgrid, waveform,
+        // band energies) to avoid blocking the main thread during track load.
         // The data will be parsed on first access via useEffect below.
         setBeatGrid(null);
         setWaveform(null);
+        setBandEnergies(null);
       } else {
         setTrack(null);
         setBeatGrid(null);
         setWaveform(null);
+        setBandEnergies(null);
       }
     } catch (e) {
       console.error('Failed to load track:', e);
       setTrack(null);
       setBeatGrid(null);
       setWaveform(null);
+      setBandEnergies(null);
       setDebugInfo(`Error loading track: ${e}`);
     } finally {
       setLoading(false);
@@ -96,6 +124,8 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
     } else {
       setTrack(null);
       setBeatGrid(null);
+      setWaveform(null);
+      setBandEnergies(null);
     }
   }, [trackId, trackData, loadTrack]);
 
@@ -137,6 +167,47 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
       setDebugInfo("Failed to parse waveform");
     }
   }, [track?.analysis?.waveform_json, waveform, track?.analysis]);
+
+  // Parse band energies (per-bucket low/mid/high) lazily, like the waveform.
+  // Legacy tracks have band_energy_json = "" -> null -> solid fallback color.
+  useEffect(() => {
+    const json = track?.analysis?.band_energy_json;
+    if (!json || json === "") return;
+    if (bandEnergies != null) return; // already parsed
+    try {
+      const parsed = JSON.parse(json);
+      const be: BandEnergies = {
+        buckets: parsed.buckets ?? 0,
+        sample_rate: parsed.sample_rate ?? 0,
+        duration_secs: parsed.duration_secs ?? 0,
+        data: parsed.data ?? [],
+      };
+      if (be.buckets > 0 && be.data.length > 0) setBandEnergies(be);
+    } catch {
+      setBandEnergies(null);
+    }
+  }, [track?.analysis?.band_energy_json, bandEnergies, track?.analysis]);
+
+  // Load the selected waveform color mode from settings on mount and keep
+  // it fresh when the Preferences dialog saves a new value.
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const cfg = await getSettings();
+        if (!cancelled) setWaveformColor(cfg.ui.waveform_color);
+      } catch (e) {
+        console.error('Failed to load settings:', e);
+      }
+    };
+    load();
+    const onUpdated = () => load();
+    window.addEventListener('onda:settings-updated', onUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('onda:settings-updated', onUpdated);
+    };
+  }, []);
 
   // Play/pause with Tauri audio preview
   const handlePlayPause = async () => {
@@ -263,29 +334,102 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
     const centerY = height / 2;
     const maxAmplitude = height / 2 - 2; // leave 2px margin
 
-    // Draw waveform bars. Use one bar per pixel column: with 2000+
-    // buckets, one bar per bucket overflows the canvas and hides the
-    // tail of the track. Each column covers the bucket range that falls
-    // within it (min of mins, max of maxes).
-    ctx.fillStyle = '#4a9eff'; // Waveform color
-    ctx.strokeStyle = '#4a9eff';
+    // Draw the waveform in the selected color mode. With 2000+ buckets,
+    // one column per bucket overflows the canvas, so each pixel column
+    // covers the bucket range that falls within it.
+    const be = bandEnergies;
+    const hasBands =
+      be != null && be.buckets > 0 && be.data.length === be.buckets * 3;
 
+    // Aggregate per-column min/max of the full envelope
+    const colMins: number[] = new Array(width).fill(0);
+    const colMaxs: number[] = new Array(width).fill(0);
     for (let x = 0; x < width; x++) {
       const from = Math.floor((x / width) * buckets);
       const to = Math.min(buckets, from + 1);
-      if (from >= buckets) break;
       let colMin = 0;
       let colMax = 0;
       for (let i = from; i < to; i++) {
-        const mn = data[i * 2];
-        const mx = data[i * 2 + 1];
-        if (mn !== undefined && mn < colMin) colMin = mn;
-        if (mx !== undefined && mx > colMax) colMax = mx;
+        const mn = data[i * 2] ?? 0;
+        const mx = data[i * 2 + 1] ?? 0;
+        if (mn < colMin) colMin = mn;
+        if (mx > colMax) colMax = mx;
       }
+      colMins[x] = colMin;
+      colMaxs[x] = colMax;
+    }
 
-      const yMin = centerY - colMax * maxAmplitude;
-      const yMax = centerY - colMin * maxAmplitude;
-      ctx.fillRect(x, yMin, 1, Math.max(1, yMax - yMin));
+    // Average band energy over the buckets a pixel column covers
+    const bandFor = (x: number, band: number): number => {
+      if (!hasBands || be == null) return 0;
+      const from = Math.floor((x / width) * be.buckets);
+      const to = Math.min(be.buckets, from + 1);
+      if (from >= be.buckets) return 0;
+      let sum = 0;
+      for (let i = from; i < to; i++) {
+        sum += be.data[i * 3 + band] ?? 0;
+      }
+      return sum / (to - from);
+    };
+
+    const colRect = (x: number): [number, number, number] => {
+      const yMin = centerY - (colMaxs[x] ?? 0) * maxAmplitude;
+      const yMax = centerY - (colMins[x] ?? 0) * maxAmplitude;
+      return [x, yMin, Math.max(1, yMax - yMin)];
+    };
+
+    if (waveformColor === "blue" && hasBands) {
+      // Blue: bright blue→white envelope driven by high-band energy,
+      // with a darker blue core overlaid where the low band dominates.
+      for (let x = 0; x < width; x++) {
+        const [cx, yMin, h] = colRect(x);
+        const highE = bandFor(x, 2);
+        ctx.fillStyle = lerpColor([74, 158, 255], [235, 245, 255], highE);
+        ctx.fillRect(cx, yMin, 1, h);
+
+        const lowE = bandFor(x, 0);
+        if (lowE > 0.02) {
+          const coreH = Math.max(1, lowE * maxAmplitude * 0.6);
+          ctx.fillStyle = "rgba(23,74,153,0.9)";
+          ctx.fillRect(cx, centerY - coreH / 2, 1, coreH);
+        }
+      }
+    } else if (waveformColor === "rgb" && hasBands) {
+      // RGB: per-point color from the band mix — red=low (kick/bass),
+      // green=mid (vocals/synths), blue=high (hi-hats/cymbals).
+      for (let x = 0; x < width; x++) {
+        const [cx, yMin, h] = colRect(x);
+        const r = Math.round(bandFor(x, 0) * 255);
+        const g = Math.round(bandFor(x, 1) * 255);
+        const b = Math.round(bandFor(x, 2) * 255);
+        ctx.fillStyle = `rgb(${r},${g},${b})`;
+        ctx.fillRect(cx, yMin, 1, h);
+      }
+    } else if (waveformColor === "3band" && hasBands) {
+      // 3-Band: three flat, high-contrast envelopes stacked — blue=low,
+      // amber=mid, white=high. Each spans a height proportional to its
+      // normalized energy, mirrored around the center line.
+      const bands: Array<[number, string]> = [
+        [0, BAND_COLORS.low],
+        [1, BAND_COLORS.mid],
+        [2, BAND_COLORS.high],
+      ];
+      for (const [band, color] of bands) {
+        ctx.fillStyle = color;
+        for (let x = 0; x < width; x++) {
+          const e = bandFor(x, band);
+          if (e < 0.01) continue;
+          const h = Math.max(1, e * maxAmplitude * 0.5);
+          ctx.fillRect(x, centerY - h, 1, h * 2);
+        }
+      }
+    } else {
+      // Solid fallback: no band data (legacy track) or unhandled mode.
+      ctx.fillStyle = "#4a9eff";
+      for (let x = 0; x < width; x++) {
+        const [cx, yMin, h] = colRect(x);
+        ctx.fillRect(cx, yMin, 1, h);
+      }
     }
 
     // Draw playhead overlay
@@ -298,7 +442,7 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
       ctx.lineTo(playheadX, height);
       ctx.stroke();
     }
-  }, [waveform, positionMs]);
+  }, [waveform, bandEnergies, waveformColor, positionMs]);
 
   // Calculate beat marker position as percentage
   const getBeatPosition = (beatTime: number, durationMs: number): number => {

@@ -65,12 +65,39 @@ pub struct ExportConfig {
 }
 
 /// Display options for the library UI
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UiConfig {
     /// Show beat-grid markers on the player waveform
+    #[serde(default = "default_show_beat_markers")]
     pub show_beat_markers: bool,
     /// Default zoom level of the waveform (pixels per beat)
+    #[serde(default = "default_waveform_zoom")]
     pub waveform_zoom: u8,
+    /// Waveform color mode: "blue", "rgb" or "3band"
+    #[serde(default = "default_waveform_color")]
+    pub waveform_color: String,
+}
+
+fn default_show_beat_markers() -> bool {
+    true
+}
+
+fn default_waveform_zoom() -> u8 {
+    4
+}
+
+fn default_waveform_color() -> String {
+    "blue".into()
+}
+
+impl Default for UiConfig {
+    fn default() -> Self {
+        Self {
+            show_beat_markers: default_show_beat_markers(),
+            waveform_zoom: default_waveform_zoom(),
+            waveform_color: default_waveform_color(),
+        }
+    }
 }
 
 /// Custom keyboard shortcuts. Empty string = browser default binding
@@ -107,10 +134,7 @@ impl Default for AppConfig {
                 copy_files: true,
                 convert_format: None,
             },
-            ui: UiConfig {
-                show_beat_markers: true,
-                waveform_zoom: 4,
-            },
+            ui: UiConfig::default(),
             hotkeys: HotkeyConfig {
                 next_downbeat: String::new(),
             },

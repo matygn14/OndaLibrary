@@ -232,6 +232,23 @@ pub fn set_waveform_zoom(zoom: u8, config: State<'_, AppConfig>) -> AppResult<()
     })
 }
 
+/// Allowed waveform color modes (Rekordbox-style): monochrome blue, RGB gradient, 3-band
+const VALID_WAVEFORM_COLORS: [&str; 3] = ["blue", "rgb", "3band"];
+
+/// Set the waveform color mode ("blue", "rgb" or "3band")
+#[tauri::command]
+pub fn set_waveform_color(color: String, config: State<'_, AppConfig>) -> AppResult<()> {
+    let normalized = color.trim().to_ascii_lowercase();
+    if !VALID_WAVEFORM_COLORS.contains(&normalized.as_str()) {
+        return Err(AppError::Config(format!(
+            "Invalid waveform color: {color} (expected: blue/rgb/3band)"
+        )));
+    }
+    update_config(&config, |cfg| {
+        cfg.ui.waveform_color = normalized;
+    })
+}
+
 /// Set the next-downbeat hotkey. Only a fixed set of combos is allowed
 /// ("" means no custom binding).
 #[tauri::command]

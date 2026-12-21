@@ -64,6 +64,19 @@ export interface WaveformData {
   data: number[]; // interleaved min/max: [min0, max0, min1, max1, ...]
 }
 
+/**
+ * Per-bucket normalized band energies (Rekordbox-style colored waveforms).
+ * `data` is interleaved low/mid/high: [low0, mid0, high0, low1, mid1, high1, ...]
+ * Each value is 0.0..=1.0 relative to the loudest bucket across all three
+ * bands (single global scale), so relative band intensities are preserved.
+ */
+export interface BandEnergies {
+  buckets: number;
+  sample_rate: number;
+  duration_secs: number;
+  data: number[]; // interleaved low/mid/high
+}
+
 export interface AnalysisData {
   track_id: number;
   bpm: number;
@@ -72,6 +85,7 @@ export interface AnalysisData {
   key_confidence: number;
   beatgrid_json: string;
   waveform_json: string;
+  band_energy_json: string;
   loudness_lufs: number;
   loudness_true_peak: number;
   analyzed_at: string;

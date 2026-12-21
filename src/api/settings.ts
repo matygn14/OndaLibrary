@@ -96,6 +96,12 @@ export async function setWaveformZoom(zoom: number): Promise<void> {
   return invoke('set_waveform_zoom', { zoom });
 }
 
+export async function setWaveformColor(
+  color: 'blue' | 'rgb' | '3band'
+): Promise<void> {
+  return invoke('set_waveform_color', { color });
+}
+
 export async function setNextDownbeatHotkey(
   hotkey: string
 ): Promise<void> {

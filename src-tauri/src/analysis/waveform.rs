@@ -158,6 +158,210 @@ impl WaveformConfig {
     }
 }
 
+/// Per-bucket band energies for colored waveforms (Rekordbox-style).
+///
+/// Each bucket holds normalized RMS energy (0.0..=1.0, relative to the
+/// loudest bucket across ALL three bands) for three frequency bands,
+/// interleaved as `[low0, mid0, high0, low1, mid1, high1, ...]`:
+/// - **low**: 0..~250 Hz (kick/bass)
+/// - **mid**: ~250..4000 Hz (vocals/synths)
+/// - **high**: ~4000 Hz..Nyquist (hi-hats/cymbals)
+///
+/// Normalizing against a single global scale (instead of each band's own
+/// peak) preserves the relative intensity between bands, which is what
+/// the Blue / RGB / 3-Band color modes use to drive their colors.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct BandEnergies {
+    /// Number of buckets
+    pub buckets: usize,
+    /// Sample rate used for analysis
+    pub sample_rate: u32,
+    /// Total duration in seconds
+    pub duration_secs: f64,
+    /// Interleaved low/mid/high normalized RMS values per bucket
+    pub data: Vec<f32>,
+}
+
+impl BandEnergies {
+    /// Get the low-band energy for a bucket
+    pub fn low(&self, bucket: usize) -> f32 {
+        band_value(&self.data, bucket, 0)
+    }
+
+    /// Get the mid-band energy for a bucket
+    pub fn mid(&self, bucket: usize) -> f32 {
+        band_value(&self.data, bucket, 1)
+    }
+
+    /// Get the high-band energy for a bucket
+    pub fn high(&self, bucket: usize) -> f32 {
+        band_value(&self.data, bucket, 2)
+    }
+
+    /// Check if empty
+    pub fn is_empty(&self) -> bool {
+        self.data.is_empty()
+    }
+
+    /// Convert to JSON string for storage
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+
+    /// Parse from JSON string
+    pub fn from_json(json: &str) -> AppResult<Self> {
+        if json.is_empty() {
+            return Ok(Self {
+                buckets: 0,
+                sample_rate: 0,
+                duration_secs: 0.0,
+                data: Vec::new(),
+            });
+        }
+        serde_json::from_str(json)
+            .map_err(|e| AppError::Analysis(AnalysisError::WorkerError(e.to_string())))
+    }
+}
+
+fn band_value(data: &[f32], bucket: usize, band: usize) -> f32 {
+    let i = bucket * 3 + band;
+    if i < data.len() { data[i] } else { 0.0 }
+}
+
+/// One-pole IIR lowpass filter: `y[n] = y[n-1] + alpha * (x[n] - y[n-1])`
+struct OnePoleLowpass {
+    alpha: f32,
+    y: f32,
+}
+
+impl OnePoleLowpass {
+    /// Create a lowpass with the given cutoff frequency at `sample_rate`
+    fn new(cutoff_hz: f32, sample_rate: u32) -> Self {
+        let dt = 1.0 / sample_rate as f32;
+        let alpha = dt / (dt + 1.0 / (std::f32::consts::PI * 2.0 * cutoff_hz));
+        Self { alpha, y: 0.0 }
+    }
+
+    /// Push one sample, returns the filtered value
+    fn process(&mut self, x: f32) -> f32 {
+        self.y += self.alpha * (x - self.y);
+        self.y
+    }
+}
+
+/// Band boundaries (Hz) for the 3-band colored waveform
+const LOW_CUTOFF_HZ: f32 = 250.0;
+const MID_CUTOFF_HZ: f32 = 4000.0;
+
+/// Compute per-bucket low/mid/high band energies from mono audio.
+///
+/// Used for Rekordbox-style colored waveforms (Blue / RGB / 3-Band modes).
+/// Runs three one-pole IIR filters over the audio:
+/// - low band = lowpass(LOW_CUTOFF_HZ)
+/// - high band = x - lowpass(MID_CUTOFF_HZ)
+/// - mid band = lowpass(MID_CUTOFF_HZ) - lowpass(LOW_CUTOFF_HZ)
+///
+/// Per bucket the RMS of each band signal is accumulated and finally
+/// normalized against the single loudest bucket across all three bands
+/// (0.0..=1.0), so relative band intensities are preserved.
+/// O(n) time, negligible memory.
+pub fn generate_band_energies(
+    mono_audio: &[f32],
+    sample_rate: u32,
+    buckets: usize,
+) -> AppResult<BandEnergies> {
+    if mono_audio.is_empty() || buckets == 0 {
+        return Ok(BandEnergies {
+            buckets: 0,
+            sample_rate,
+            duration_secs: 0.0,
+            data: Vec::new(),
+        });
+    }
+
+    let total_frames = mono_audio.len();
+    let frames_per_bucket = ((total_frames as f64 / buckets as f64).ceil() as usize).max(1);
+
+    let mut lp_low = OnePoleLowpass::new(LOW_CUTOFF_HZ, sample_rate);
+    let mut lp_mid = OnePoleLowpass::new(MID_CUTOFF_HZ, sample_rate);
+
+    // Per-bucket sum-of-squares for each band
+    let mut low_sq = 0.0f32;
+    let mut mid_sq = 0.0f32;
+    let mut high_sq = 0.0f32;
+    let mut frames_in_bucket = 0usize;
+    let mut data: Vec<f32> = Vec::with_capacity(buckets * 3);
+
+    for &sample in mono_audio {
+        let low = lp_low.process(sample);
+        let mid_filtered = lp_mid.process(sample);
+        let mid = mid_filtered - low;
+        let high = sample - mid_filtered;
+
+        low_sq += low * low;
+        mid_sq += mid * mid;
+        high_sq += high * high;
+        frames_in_bucket += 1;
+
+        if frames_in_bucket >= frames_per_bucket {
+            let n = frames_in_bucket as f32;
+            data.push(low_sq.sqrt() / n.sqrt());
+            data.push(mid_sq.sqrt() / n.sqrt());
+            data.push(high_sq.sqrt() / n.sqrt());
+            low_sq = 0.0;
+            mid_sq = 0.0;
+            high_sq = 0.0;
+            frames_in_bucket = 0;
+        }
+    }
+
+    // Flush the last partial bucket
+    if frames_in_bucket > 0 && data.len() < buckets * 3 {
+        let n = frames_in_bucket as f32;
+        data.push(low_sq.sqrt() / n.sqrt());
+        data.push(mid_sq.sqrt() / n.sqrt());
+        data.push(high_sq.sqrt() / n.sqrt());
+    }
+
+    // Zero-fill any remaining buckets
+    while data.len() < buckets * 3 {
+        data.push(0.0);
+        data.push(0.0);
+        data.push(0.0);
+    }
+
+    // Normalize all bands against the single loudest bucket (global scale),
+    // preserving the relative intensity between bands (0.0..=1.0).
+    let mut global_peak = 0.0f32;
+    for b in 0..buckets {
+        for band in 0..3 {
+            let v = data.get(b * 3 + band).copied().unwrap_or(0.0);
+            if v > global_peak {
+                global_peak = v;
+            }
+        }
+    }
+    for b in 0..buckets {
+        for band in 0..3 {
+            let i = b * 3 + band;
+            if global_peak > 0.0 {
+                data[i] = (data[i] / global_peak).clamp(0.0, 1.0);
+            } else {
+                data[i] = 0.0;
+            }
+        }
+    }
+
+    let duration_secs = total_frames as f64 / sample_rate as f64;
+
+    Ok(BandEnergies {
+        buckets,
+        sample_rate,
+        duration_secs,
+        data,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -201,5 +405,92 @@ mod tests {
         assert!((waveform.max(0) - 0.0).abs() < 0.01);
         assert!((waveform.min(1) - 0.5).abs() < 0.01);
         assert!((waveform.max(1) - 1.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn test_band_energies_empty() {
+        let energies = generate_band_energies(&[], 48000, 100).unwrap();
+        assert!(energies.is_empty());
+        assert_eq!(energies.buckets, 0);
+    }
+
+    #[test]
+    fn test_band_energies_shape_and_range() {
+        // 5 seconds of a 50 Hz tone: nearly all energy in the low band.
+        // The long duration keeps the band-split filter's startup transient
+        // negligible compared to the steady-state buckets.
+        let sample_rate: u32 = 48000;
+        let frames = (sample_rate as usize) * 5;
+        let mut audio = Vec::with_capacity(frames);
+        for i in 0..frames {
+            let t = i as f32 / sample_rate as f32;
+            audio.push((2.0 * std::f32::consts::PI * 50.0 * t).sin() * 0.5);
+        }
+
+        let energies = generate_band_energies(&audio, sample_rate, 100).unwrap();
+        assert_eq!(energies.buckets, 100);
+        assert_eq!(energies.data.len(), 300);
+
+        // All values must be in 0.0..=1.0
+        for &v in &energies.data {
+            assert!((0.0..=1.0).contains(&v), "out of range: {v}");
+        }
+
+        // A 50 Hz tone should be dominated by the low band
+        let low_total: f32 = (0..100).map(|b| energies.low(b)).sum();
+        let mid_total: f32 = (0..100).map(|b| energies.mid(b)).sum();
+        let high_total: f32 = (0..100).map(|b| energies.high(b)).sum();
+        assert!(
+            low_total > mid_total,
+            "low {low_total} should exceed mid {mid_total}"
+        );
+        assert!(
+            low_total > high_total,
+            "low {low_total} should exceed high {high_total}"
+        );
+        // Low band should be normalized to ~1.0 at peak buckets
+        assert!(energies.low(50) > 0.8);
+    }
+
+    #[test]
+    fn test_band_energies_high_tone() {
+        // 8 kHz tone at 48 kHz: mostly in the high band
+        let sample_rate: u32 = 48000;
+        let frames = sample_rate as usize;
+        let mut audio = Vec::with_capacity(frames);
+        for i in 0..frames {
+            let t = i as f32 / sample_rate as f32;
+            audio.push((2.0 * std::f32::consts::PI * 8000.0 * t).sin() * 0.5);
+        }
+
+        let energies = generate_band_energies(&audio, sample_rate, 100).unwrap();
+        let low_total: f32 = (0..100).map(|b| energies.low(b)).sum();
+        let mid_total: f32 = (0..100).map(|b| energies.mid(b)).sum();
+        let high_total: f32 = (0..100).map(|b| energies.high(b)).sum();
+        assert!(
+            high_total > low_total,
+            "high {high_total} should exceed low {low_total}"
+        );
+        assert!(
+            high_total > mid_total,
+            "high {high_total} should exceed mid {mid_total}"
+        );
+    }
+
+    #[test]
+    fn test_band_energies_from_json_roundtrip() {
+        let energies = BandEnergies {
+            buckets: 2,
+            sample_rate: 48000,
+            duration_secs: 1.0,
+            data: vec![0.5, 0.25, 0.75, 0.1, 0.2, 0.3],
+        };
+        let json = energies.to_json();
+        let parsed = BandEnergies::from_json(&json).unwrap();
+        assert_eq!(parsed.data, energies.data);
+
+        // Empty string yields empty energies (legacy rows without the column data)
+        let empty = BandEnergies::from_json("").unwrap();
+        assert!(empty.is_empty());
     }
 }

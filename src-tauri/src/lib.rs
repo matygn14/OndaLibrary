@@ -110,6 +110,7 @@ pub fn run() {
             commands::settings::remove_watch_folder,
             commands::settings::set_show_beat_markers,
             commands::settings::set_waveform_zoom,
+            commands::settings::set_waveform_color,
             commands::settings::set_next_downbeat_hotkey,
             commands::settings::export_library_xml,
             commands::settings::set_masterdb_path,

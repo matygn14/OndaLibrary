@@ -210,10 +210,10 @@ impl TrackRepository {
             .optional()?;
         if let Some(track) = track {
             let analysis: Option<AnalysisData> = conn.query_row(
-                "SELECT track_id, bpm, bpm_confidence, key, key_confidence, beatgrid_json, waveform_json, loudness_lufs, loudness_true_peak, analyzed_at FROM analysis WHERE track_id = ?",
+                "SELECT track_id, bpm, bpm_confidence, key, key_confidence, beatgrid_json, waveform_json, band_energy_json, loudness_lufs, loudness_true_peak, analyzed_at FROM analysis WHERE track_id = ?",
                 params![id],
                 |row| {
-                    let analyzed_at_ts: i64 = row.get(9)?;
+                    let analyzed_at_ts: i64 = row.get(10)?;
                     Ok(AnalysisData {
                         track_id: row.get(0)?,
                         bpm: row.get(1)?,
@@ -222,8 +222,9 @@ impl TrackRepository {
                         key_confidence: row.get(4)?,
                         beatgrid_json: row.get(5)?,
                         waveform_json: row.get(6)?,
-                        loudness_lufs: row.get(7)?,
-                        loudness_true_peak: row.get(8)?,
+                        band_energy_json: row.get(7)?,
+                        loudness_lufs: row.get(8)?,
+                        loudness_true_peak: row.get(9)?,
                         analyzed_at: Utc.timestamp_millis_opt(analyzed_at_ts).single().unwrap_or_else(Utc::now),
                     })
                 },
@@ -338,11 +339,11 @@ impl TrackRepository {
         let conn = self.pool.lock().unwrap();
         let now = Utc::now().timestamp_millis();
         conn.execute(
-            "INSERT OR REPLACE INTO analysis (track_id, bpm, bpm_confidence, key, key_confidence, beatgrid_json, waveform_json, loudness_lufs, loudness_true_peak, analyzed_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT OR REPLACE INTO analysis (track_id, bpm, bpm_confidence, key, key_confidence, beatgrid_json, waveform_json, band_energy_json, loudness_lufs, loudness_true_peak, analyzed_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             params![
                 track_id, analysis.bpm, analysis.bpm_confidence, analysis.key, analysis.key_confidence,
-                analysis.beatgrid_json, analysis.waveform_json, analysis.loudness_lufs, analysis.loudness_true_peak, now
+                analysis.beatgrid_json, analysis.waveform_json, analysis.band_energy_json, analysis.loudness_lufs, analysis.loudness_true_peak, now
             ],
         )?;
         // Also update track table with basic analysis

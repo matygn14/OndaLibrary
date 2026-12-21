@@ -30,6 +30,7 @@ export interface ExportSettings {
 export interface UiSettings {
   show_beat_markers: boolean;
   waveform_zoom: number; // 1..16 px per beat
+  waveform_color: 'blue' | 'rgb' | '3band';
 }
 
 export interface HotkeySettings {

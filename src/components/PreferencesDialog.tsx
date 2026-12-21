@@ -44,6 +44,11 @@ const HOTKEYS = [
 ];
 const WAVEFORM_ZOOM_MIN = 1;
 const WAVEFORM_ZOOM_MAX = 16;
+const WAVEFORM_COLORS = [
+  { value: "blue", label: "Blue" },
+  { value: "rgb", label: "RGB" },
+  { value: "3band", label: "3 Band" },
+];
 
 // ===== Main categories + sub-tabs (inverted Rekordbox layout:
 // main categories across the top, sub-tabs directly beneath) =====
@@ -65,6 +70,7 @@ const MAIN_CATS: MainCat[] = [
     subs: [
       { id: "pantalla", label: "Pantalla" },
       { id: "onda", label: "Onda" },
+      { id: "color", label: "Color" },
     ],
   },
   {
@@ -168,6 +174,9 @@ export default function PreferencesDialog({
         setSettings((prev) => (prev ? mutate(prev) : prev));
         setError(null);
         setSaved(true);
+        // Let other components (e.g. the player waveform color) pick up the
+        // saved value without prop-drilling settings through the app.
+        window.dispatchEvent(new Event("onda:settings-updated"));
       } catch (e) {
         setError(`Error al guardar: ${e}`);
       }
@@ -214,6 +223,47 @@ export default function PreferencesDialog({
                 )
               }
             />
+          </div>
+        );
+      case "color":
+        return (
+          <div className="prefs-section">
+            <Field
+              label="Modo de color de la onda"
+              hint="Elige cómo se colorea la forma de onda del reproductor, según el análisis de bandas (graves/medios/agudos)."
+            >
+              <div
+                className="prefs-checklist"
+                role="radiogroup"
+                aria-label="Modo de color de la onda"
+              >
+                {WAVEFORM_COLORS.map((opt) => {
+                  const checked = cfg.ui.waveform_color === opt.value;
+                  return (
+                    <label key={opt.value} className="prefs-check">
+                      <input
+                        type="radio"
+                        name="waveform-color"
+                        checked={checked}
+                        onChange={() =>
+                          update(
+                            () => s.setWaveformColor(opt.value as "blue" | "rgb" | "3band"),
+                            (c) => ({
+                              ...c,
+                              ui: { ...c.ui, waveform_color: opt.value as "blue" | "rgb" | "3band" },
+                            })
+                          )
+                        }
+                      />
+                      <span className="prefs-check-box" aria-hidden="true">
+                        {checked ? "✓" : ""}
+                      </span>
+                      <span className="prefs-check-label">{opt.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </Field>
           </div>
         );
       case "atajos":

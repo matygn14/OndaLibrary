@@ -36,6 +36,11 @@ This file documents all external research, repositories, documents, and projects
 | crate-digger (Deep Symmetry) | https://github.com/Deep-Symmetry/crate-digger | See repo (Java/Kaitai specs) | Kaitai specs for `export.pdb` (`rekordbox_pdb.ksy`) and ANLZ files (`rekordbox_anlz.ksy`) — format reference only, no code copied |
 | rekordcrate (Holzhaus) | https://github.com/Holzhaus/rekordcrate | MPL-2.0 | Reference for parsing Rekordbox `export.pdb`, ANLZ and `*SETTING.DAT` in Rust; informs our writer design, no code copied |
 | pyrekordbox | https://github.com/dylanljones/pyrekordbox | MIT | Reference documentation for Rekordbox ANLZ format (https://pyrekordbox.readthedocs.io/en/latest/formats/anlz.html), `master.db`, XML, and My-Settings |
+| Rekordbox 7.3 manual (waveform display section) | https://cdn.rekordbox.com/files/20261125175011/rekordbox7.3.0_manual_EN.pdf | Proprietary (manual, description only) | Official descriptions of the "Blue", "RGB" and "3-Band" waveform color modes — what we used to drive the color mapping of the full player waveform; no code copied |
+| Grasp — Rekordbox waveform study notes | https://grasp.study/courses/b0bafad3-58a4-415d-8743-487db314375e/modules/6ec58123-1d45-4974-8dae-31151c03de78/lessons/368d5e3b-2936-4736-86be-11a8df9e463b | Community study notes (no license) | Study notes explaining how each band of the 3-Band waveform encodes frequency intensity; conceptual reference only, no code copied |
+| Deejay Plaza — Color Waveform Rekordbox | https://www.deejayplaza.com/en/articles/color-waveform-rekordbox | Community article (no license) | Article explaining the color logic of Rekordbox's RGB waveform (band intensity → color channel); conceptual reference only, no code copied |
+| GreenGo — DJ Waveform Colors (RGB vs 3-Band) | https://greengomusic.com/blog/dj-waveform-colors-rgb-vs-3band-reference-guide.html | Community article (no license) | Comparison of RGB vs 3-Band waveform color conventions (low/mid/high band colors); conceptual reference only, no code copied |
+| Deckmatics — Leer waveform DJ | https://deckmatics.com/guides/leer-waveform-dj | Community guide (no license) | Guide on how DJs read waveform intensity/cue points; informed the envelope + band-energy overlay design of the player waveform; no code copied |
 
 ---
 

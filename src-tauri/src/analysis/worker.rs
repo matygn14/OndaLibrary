@@ -8,7 +8,7 @@ use crate::analysis::types::{
     AnalysisConfig, AnalysisHandle, AnalysisJob, AnalysisProgress, AnalysisResult, AnalysisStage,
     AnalysisStatus, BatchAnalysisRequest,
 };
-use crate::analysis::waveform::{WaveformConfig, generate_waveform};
+use crate::analysis::waveform::{WaveformConfig, generate_band_energies, generate_waveform};
 use crate::audio::decoder::decode_file;
 use crate::audio::utils::{convert_to_mono, resample_audio};
 use crate::library::repository::TrackRepository;
@@ -312,6 +312,10 @@ fn run_analysis_job(
     let waveform = generate_waveform(&mono, target_sample_rate, waveform_config.buckets)?;
     let waveform_json = waveform.to_json();
 
+    // Compute per-bucket band energies (low/mid/high) for colored waveform modes
+    let band_energies = generate_band_energies(&mono, target_sample_rate, waveform_config.buckets)?;
+    let band_energy_json = band_energies.to_json();
+
     if handle.is_cancelled() {
         return Err(AppError::Analysis(AnalysisError::Cancelled));
     }
@@ -399,7 +403,8 @@ fn run_analysis_job(
         beatgrid,
         loudness_lufs: loudness.integrated_lufs,
         loudness_true_peak: loudness.true_peak_db,
-        waveform_json,
+        waveform_json: waveform_json.clone(),
+        band_energy_json: band_energy_json.clone(),
         analyzed_at: Utc::now(),
     };
 
@@ -426,6 +431,7 @@ fn run_analysis_job(
         loudness_lufs: result.loudness_lufs,
         loudness_true_peak: result.loudness_true_peak,
         waveform_json: result.waveform_json.clone(),
+        band_energy_json: result.band_energy_json.clone(),
         analyzed_at: result.analyzed_at,
     };
 
