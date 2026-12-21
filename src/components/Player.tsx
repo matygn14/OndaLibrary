@@ -42,6 +42,7 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
   const [menuOpen, setMenuOpen] = useState(false);
   const [selectedMenu, setSelectedMenu] = useState<MenuOption>("grid");
   const [track, setTrack] = useState<TrackWithAnalysis | null>(null);
+  const [artworkError, setArtworkError] = useState(false);
   const [beatGrid, setBeatGrid] = useState<BeatGrid | null>(null);
   const [waveform, setWaveform] = useState<WaveformData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -64,6 +65,7 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
       }
       if (data) {
         setTrack(data);
+        setArtworkError(false);
         setDebugInfo(`Loaded track: ${data.track.title}`);
         // Defer JSON parsing of large analysis data (beatgrid, waveform)
         // to avoid blocking the main thread during track load.
@@ -316,8 +318,14 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
     <section className="player">
       <div className="player-info">
         <div className="player-artwork" aria-hidden="true">
-          {track?.track?.album && (
-            // Album artwork placeholder - in real implementation would load from metadata
+          {track?.track?.artwork && !artworkError ? (
+            <img
+              src={track.track.artwork}
+              alt=""
+              loading="lazy"
+              onError={() => setArtworkError(true)}
+            />
+          ) : (
             <div className="player-artwork-placeholder">♪</div>
           )}
         </div>
