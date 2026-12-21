@@ -317,12 +317,29 @@ function buildPreviewPaths(
         const lvl = e >= 0.01 ? Math.round((e / 1) * (LEVELS - 1)) : 0;
         return Math.min(LEVELS - 1, Math.max(0, lvl));
       };
-      out.push(...runPaths(levelOf, (lvl) => {
-        const h = Math.max(0.5, (lvl / (LEVELS - 1)) * 0.5 * PREVIEW_H);
-        const x0 = (runStart * w + w * 0.15).toFixed(3);
-        const x1 = (end * w - w * 0.15).toFixed(3);
-        return `M${x0} ${(PREVIEW_H / 2 - h).toFixed(3)}L${x1} ${(PREVIEW_H / 2 - h).toFixed(3)}L${x1} ${(PREVIEW_H / 2 + h).toFixed(3)}L${x0} ${(PREVIEW_H / 2 + h).toFixed(3)}Z`;
-      }));
+      // Walk runs of equal level and draw one mirrored rect per run.
+      let runStart = 0;
+      let runLevel = levelOf(0);
+      for (let b = 1; b <= PREVIEW_COLS; b++) {
+        const lv = b < PREVIEW_COLS ? levelOf(b) : -1; // sentinel: force flush
+        if (lv !== runLevel) {
+          if (runLevel > 0) {
+            const h = Math.max(0.5, (runLevel / (LEVELS - 1)) * 0.5 * PREVIEW_H);
+            // Column positions in pixels
+            const cx0 = runStart * w;
+            const cx1 = b * w;
+            const cx0_15 = cx0 + w * 0.15;
+            const cx1_15 = cx1 - w * 0.15;
+            const cy = PREVIEW_H / 2;
+            out.push({
+              d: `M${cx0_15} ${(cy - h)}L${cx1_15} ${(cy - h)}L${cx1_15} ${(cy + h)}L${cx0_15} ${(cy + h)}Z`,
+              fill: color,
+            });
+          }
+          runStart = b;
+          runLevel = lv;
+        }
+      }
     }
     // Underlay: the full envelope in a neutral tint so the shape reads even
     // where all three bands are near zero.
