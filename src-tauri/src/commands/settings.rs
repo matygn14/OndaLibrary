@@ -34,27 +34,37 @@ const MAX_WAVEFORM_ZOOM: u8 = 16;
 const VALID_HOTKEYS: [&str; 5] = ["", "Alt+G", "Ctrl+G", "Shift+G", "Ctrl+Shift+G"];
 
 /// Helper: read-modify-save a field on the managed config.
-fn update_config<F>(config: &State<'_, AppConfig>, mutator: F) -> AppResult<()>
+///
+/// After persisting to disk, replaces the managed in-memory state so that
+/// subsequent `get_settings()` calls return the fresh value instead of a
+/// stale clone. This is what makes settings changes (e.g. waveform color)
+/// take effect immediately across the UI without an app restart.
+fn update_config<F>(config: &State<'_, std::sync::Mutex<AppConfig>>, mutator: F) -> AppResult<()>
 where
     F: FnOnce(&mut AppConfig),
 {
-    let mut cfg = config.inner().clone();
+    let mut cfg = config.lock().unwrap();
     mutator(&mut cfg);
-    cfg.save()
+    cfg.save()?; // save on the AppConfig through the guard
+    Ok(())
 }
 
 // ===== Settings Commands =====
 
 /// Get current settings
 #[tauri::command]
-pub fn get_settings(config: State<'_, AppConfig>) -> AppResult<AppConfig> {
-    Ok(config.inner().clone())
+pub fn get_settings(config: State<'_, std::sync::Mutex<AppConfig>>) -> AppResult<AppConfig> {
+    let cfg = config.lock().unwrap();
+    Ok(cfg.clone())
 }
 
 /// Set audio output device. An empty name clears the override and
 /// restores the system default device.
 #[tauri::command]
-pub fn set_audio_device(device_name: String, config: State<'_, AppConfig>) -> AppResult<()> {
+pub fn set_audio_device(
+    device_name: String,
+    config: State<'_, std::sync::Mutex<AppConfig>>,
+) -> AppResult<()> {
     let name = device_name.trim().to_string();
     update_config(&config, |cfg| {
         cfg.audio.device_name = if name.is_empty() { None } else { Some(name) };
@@ -63,7 +73,10 @@ pub fn set_audio_device(device_name: String, config: State<'_, AppConfig>) -> Ap
 
 /// Set audio sample rate
 #[tauri::command]
-pub fn set_sample_rate(sample_rate: u32, config: State<'_, AppConfig>) -> AppResult<()> {
+pub fn set_sample_rate(
+    sample_rate: u32,
+    config: State<'_, std::sync::Mutex<AppConfig>>,
+) -> AppResult<()> {
     if !SUPPORTED_SAMPLE_RATES.contains(&sample_rate) {
         return Err(AppError::Audio(
             crate::utils::error::AudioError::InvalidSampleRate(sample_rate.to_string()),
@@ -76,7 +89,10 @@ pub fn set_sample_rate(sample_rate: u32, config: State<'_, AppConfig>) -> AppRes
 
 /// Set audio buffer size
 #[tauri::command]
-pub fn set_buffer_size(buffer_size: u32, config: State<'_, AppConfig>) -> AppResult<()> {
+pub fn set_buffer_size(
+    buffer_size: u32,
+    config: State<'_, std::sync::Mutex<AppConfig>>,
+) -> AppResult<()> {
     if !SUPPORTED_BUFFER_SIZES.contains(&buffer_size) {
         return Err(AppError::Audio(
             crate::utils::error::AudioError::InvalidBufferSize(buffer_size.to_string()),
@@ -89,7 +105,10 @@ pub fn set_buffer_size(buffer_size: u32, config: State<'_, AppConfig>) -> AppRes
 
 /// Set preview master gain (linear factor, 0.0..=2.0)
 #[tauri::command]
-pub fn set_master_gain(master_gain: f32, config: State<'_, AppConfig>) -> AppResult<()> {
+pub fn set_master_gain(
+    master_gain: f32,
+    config: State<'_, std::sync::Mutex<AppConfig>>,
+) -> AppResult<()> {
     if !master_gain.is_finite() || master_gain < MIN_MASTER_GAIN || master_gain > MAX_MASTER_GAIN {
         return Err(AppError::Audio(
             crate::utils::error::AudioError::InvalidGain(master_gain.to_string()),
@@ -102,7 +121,10 @@ pub fn set_master_gain(master_gain: f32, config: State<'_, AppConfig>) -> AppRes
 
 /// Enable or disable ASIO (Windows preview backend)
 #[tauri::command]
-pub fn set_use_asio(enabled: bool, config: State<'_, AppConfig>) -> AppResult<()> {
+pub fn set_use_asio(
+    enabled: bool,
+    config: State<'_, std::sync::Mutex<AppConfig>>,
+) -> AppResult<()> {
     update_config(&config, |cfg| {
         cfg.audio.use_asio = enabled;
     })
@@ -110,7 +132,10 @@ pub fn set_use_asio(enabled: bool, config: State<'_, AppConfig>) -> AppResult<()
 
 /// Set number of analysis threads
 #[tauri::command]
-pub fn set_analysis_threads(threads: usize, config: State<'_, AppConfig>) -> AppResult<()> {
+pub fn set_analysis_threads(
+    threads: usize,
+    config: State<'_, std::sync::Mutex<AppConfig>>,
+) -> AppResult<()> {
     let threads = threads.clamp(1, MAX_ANALYSIS_THREADS);
     update_config(&config, |cfg| {
         cfg.analysis.thread_count = threads;
@@ -119,7 +144,10 @@ pub fn set_analysis_threads(threads: usize, config: State<'_, AppConfig>) -> App
 
 /// Set analysis thread priority ("low", "normal", "high")
 #[tauri::command]
-pub fn set_analysis_priority(priority: String, config: State<'_, AppConfig>) -> AppResult<()> {
+pub fn set_analysis_priority(
+    priority: String,
+    config: State<'_, std::sync::Mutex<AppConfig>>,
+) -> AppResult<()> {
     let normalized = priority.to_ascii_lowercase();
     if !VALID_PRIORITIES.contains(&normalized.as_str()) {
         return Err(AppError::Analysis(
@@ -135,7 +163,10 @@ pub fn set_analysis_priority(priority: String, config: State<'_, AppConfig>) -> 
 
 /// Set auto-analyze on import
 #[tauri::command]
-pub fn set_auto_analyze(enabled: bool, config: State<'_, AppConfig>) -> AppResult<()> {
+pub fn set_auto_analyze(
+    enabled: bool,
+    config: State<'_, std::sync::Mutex<AppConfig>>,
+) -> AppResult<()> {
     update_config(&config, |cfg| {
         cfg.library.auto_analyze_on_import = enabled;
     })
@@ -143,7 +174,10 @@ pub fn set_auto_analyze(enabled: bool, config: State<'_, AppConfig>) -> AppResul
 
 /// Set default export target ("usb", "rekordbox", "serato", "traktor", "engine")
 #[tauri::command]
-pub fn set_export_target(target: String, config: State<'_, AppConfig>) -> AppResult<()> {
+pub fn set_export_target(
+    target: String,
+    config: State<'_, std::sync::Mutex<AppConfig>>,
+) -> AppResult<()> {
     let normalized = target.to_ascii_lowercase();
     if !VALID_EXPORT_TARGETS.contains(&normalized.as_str()) {
         return Err(AppError::Export(crate::utils::error::ExportError::IoError(
@@ -157,7 +191,10 @@ pub fn set_export_target(target: String, config: State<'_, AppConfig>) -> AppRes
 
 /// Set whether export copies files or writes references only
 #[tauri::command]
-pub fn set_export_copy_files(copy_files: bool, config: State<'_, AppConfig>) -> AppResult<()> {
+pub fn set_export_copy_files(
+    copy_files: bool,
+    config: State<'_, std::sync::Mutex<AppConfig>>,
+) -> AppResult<()> {
     update_config(&config, |cfg| {
         cfg.export.copy_files = copy_files;
     })
@@ -167,7 +204,7 @@ pub fn set_export_copy_files(copy_files: bool, config: State<'_, AppConfig>) -> 
 #[tauri::command]
 pub fn set_export_convert_format(
     convert_format: Option<String>,
-    config: State<'_, AppConfig>,
+    config: State<'_, std::sync::Mutex<AppConfig>>,
 ) -> AppResult<()> {
     let format = convert_format
         .as_deref()
@@ -192,7 +229,10 @@ pub fn set_export_convert_format(
 
 /// Add a folder to the watched library folders
 #[tauri::command]
-pub fn add_watch_folder(folder: String, config: State<'_, AppConfig>) -> AppResult<()> {
+pub fn add_watch_folder(
+    folder: String,
+    config: State<'_, std::sync::Mutex<AppConfig>>,
+) -> AppResult<()> {
     let path = std::path::PathBuf::from(folder.trim());
     if !path.is_absolute() {
         return Err(AppError::Library(
@@ -208,7 +248,10 @@ pub fn add_watch_folder(folder: String, config: State<'_, AppConfig>) -> AppResu
 
 /// Remove a folder from the watched library folders
 #[tauri::command]
-pub fn remove_watch_folder(folder: String, config: State<'_, AppConfig>) -> AppResult<()> {
+pub fn remove_watch_folder(
+    folder: String,
+    config: State<'_, std::sync::Mutex<AppConfig>>,
+) -> AppResult<()> {
     let path = std::path::PathBuf::from(folder.trim());
     update_config(&config, |cfg| {
         cfg.library.watch_folders.retain(|p| p != &path);
@@ -217,7 +260,10 @@ pub fn remove_watch_folder(folder: String, config: State<'_, AppConfig>) -> AppR
 
 /// Show or hide beat-grid markers on the player waveform
 #[tauri::command]
-pub fn set_show_beat_markers(enabled: bool, config: State<'_, AppConfig>) -> AppResult<()> {
+pub fn set_show_beat_markers(
+    enabled: bool,
+    config: State<'_, std::sync::Mutex<AppConfig>>,
+) -> AppResult<()> {
     update_config(&config, |cfg| {
         cfg.ui.show_beat_markers = enabled;
     })
@@ -225,7 +271,10 @@ pub fn set_show_beat_markers(enabled: bool, config: State<'_, AppConfig>) -> App
 
 /// Set the waveform zoom level (pixels per beat, clamped to 1..=MAX_WAVEFORM_ZOOM)
 #[tauri::command]
-pub fn set_waveform_zoom(zoom: u8, config: State<'_, AppConfig>) -> AppResult<()> {
+pub fn set_waveform_zoom(
+    zoom: u8,
+    config: State<'_, std::sync::Mutex<AppConfig>>,
+) -> AppResult<()> {
     let zoom = zoom.clamp(1, MAX_WAVEFORM_ZOOM);
     update_config(&config, |cfg| {
         cfg.ui.waveform_zoom = zoom;
@@ -237,7 +286,10 @@ const VALID_WAVEFORM_COLORS: [&str; 3] = ["blue", "rgb", "3band"];
 
 /// Set the waveform color mode ("blue", "rgb" or "3band")
 #[tauri::command]
-pub fn set_waveform_color(color: String, config: State<'_, AppConfig>) -> AppResult<()> {
+pub fn set_waveform_color(
+    color: String,
+    config: State<'_, std::sync::Mutex<AppConfig>>,
+) -> AppResult<()> {
     let normalized = color.trim().to_ascii_lowercase();
     if !VALID_WAVEFORM_COLORS.contains(&normalized.as_str()) {
         return Err(AppError::Config(format!(
@@ -252,7 +304,10 @@ pub fn set_waveform_color(color: String, config: State<'_, AppConfig>) -> AppRes
 /// Set the next-downbeat hotkey. Only a fixed set of combos is allowed
 /// ("" means no custom binding).
 #[tauri::command]
-pub fn set_next_downbeat_hotkey(hotkey: String, config: State<'_, AppConfig>) -> AppResult<()> {
+pub fn set_next_downbeat_hotkey(
+    hotkey: String,
+    config: State<'_, std::sync::Mutex<AppConfig>>,
+) -> AppResult<()> {
     let normalized = hotkey.trim().to_ascii_uppercase();
     let key = normalized.as_str();
     if !VALID_HOTKEYS.contains(&key) {
@@ -269,14 +324,16 @@ pub fn set_next_downbeat_hotkey(hotkey: String, config: State<'_, AppConfig>) ->
 /// The path is derived from config.library.masterdb_path.
 #[tauri::command]
 pub fn export_library_xml(
-    config: State<'_, AppConfig>,
+    config: State<'_, std::sync::Mutex<AppConfig>>,
     library: State<'_, crate::library::Library>,
 ) -> AppResult<String> {
-    let masterdb_path = config
-        .library
-        .masterdb_path
-        .as_deref()
-        .ok_or_else(|| AppError::Config("masterdb_path not set in config".into()))?;
+    let masterdb_path = {
+        let cfg = config.lock().unwrap();
+        cfg.library
+            .masterdb_path
+            .clone()
+            .ok_or_else(|| AppError::Config("masterdb_path not set in config".into()))?
+    };
 
     // Derive the XML output path from the masterdb path (same folder, different filename)
     let masterdb_path_buf = std::path::PathBuf::from(masterdb_path);
@@ -293,7 +350,10 @@ pub fn export_library_xml(
 /// Set the output path for the master database (masterdb).
 /// The path is persisted in config.json.
 #[tauri::command]
-pub fn set_masterdb_path(path: String, config: State<'_, AppConfig>) -> AppResult<()> {
+pub fn set_masterdb_path(
+    path: String,
+    config: State<'_, std::sync::Mutex<AppConfig>>,
+) -> AppResult<()> {
     let trimmed = path.trim().to_string();
     update_config(&config, |cfg| {
         cfg.library.masterdb_path = if trimmed.is_empty() {
@@ -306,7 +366,10 @@ pub fn set_masterdb_path(path: String, config: State<'_, AppConfig>) -> AppResul
 
 /// Set whether to copy added files into the library folder
 #[tauri::command]
-pub fn set_copy_to_library(enabled: bool, config: State<'_, AppConfig>) -> AppResult<()> {
+pub fn set_copy_to_library(
+    enabled: bool,
+    config: State<'_, std::sync::Mutex<AppConfig>>,
+) -> AppResult<()> {
     update_config(&config, |cfg| {
         cfg.library.copy_to_library = enabled;
     })
@@ -314,7 +377,10 @@ pub fn set_copy_to_library(enabled: bool, config: State<'_, AppConfig>) -> AppRe
 
 /// Set whether to keep the library folder organized
 #[tauri::command]
-pub fn set_keep_library_organized(enabled: bool, config: State<'_, AppConfig>) -> AppResult<()> {
+pub fn set_keep_library_organized(
+    enabled: bool,
+    config: State<'_, std::sync::Mutex<AppConfig>>,
+) -> AppResult<()> {
     update_config(&config, |cfg| {
         cfg.library.keep_library_organized = enabled;
     })
