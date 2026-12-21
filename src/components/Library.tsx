@@ -898,13 +898,16 @@ export default function Library({ onTrackSelect, onAnalysisStarted, onAnalysisFa
                           const data = parsed.data;
                           const nBuckets = parsed.buckets ?? 0;
                           if (data && data.length > 0 && nBuckets > 0) {
-                            // Full-waveform thumbnail: one envelope column
-                            // (min/max) per SVG slot, stretched to the cell
-                            // width. The SVG viewBox is fixed and
-                            // preserveAspectRatio="none" scales it to the
-                            // cell, so the whole waveform is always visible
-                            // no matter the column width or window size.
-                            const cols = 60;
+                            // Full waveform, rendered small: one envelope
+                            // column (min/max) per SVG slot. Instead of
+                            // bars, the min/max lines are joined into a
+                            // single filled path (top edge = max, bottom
+                            // edge = min, closed), which reads as the
+                            // actual waveform shape. The SVG viewBox is
+                            // fixed and preserveAspectRatio="none"
+                            // stretches it to the cell, so the whole track
+                            // is always visible.
+                            const cols = 120;
                             const barMin = new Array<number>(cols).fill(0);
                             const barMax = new Array<number>(cols).fill(0);
                             for (let i = 0; i < nBuckets; i++) {
@@ -930,21 +933,23 @@ export default function Library({ onTrackSelect, onAnalysisStarted, onAnalysisFa
                             const span = hi - lo || 1;
                             const H = 100; // viewBox height
                             const w = H / cols;
-                            const rects = Array.from({ length: cols }, (_, b) => {
-                              const mn = (barMin[b] - lo) / span;
+                            // Top edge: left → right over the max line.
+                            // Bottom edge: right → left over the min line,
+                            // closing the envelope into one polygon.
+                            let d = "";
+                            for (let b = 0; b < cols; b++) {
                               const mx = (barMax[b] - lo) / span;
-                              const top = (1 - mx) * H;
-                              const h = Math.max(0.5, (mx - mn) * H);
-                              return (
-                                <rect
-                                  key={b}
-                                  x={b * w}
-                                  y={top}
-                                  width={w * 0.9}
-                                  height={h}
-                                />
-                              );
-                            });
+                              const x = (b * w + w / 2).toFixed(1);
+                              const y = ((1 - mx) * H).toFixed(1);
+                              d += b === 0 ? `M${x} ${y}` : `L${x} ${y}`;
+                            }
+                            for (let b = cols - 1; b >= 0; b--) {
+                              const mn = (barMin[b] - lo) / span;
+                              const x = (b * w + w / 2).toFixed(1);
+                              const y = ((1 - mn) * H).toFixed(1);
+                              d += `L${x} ${y}`;
+                            }
+                            d += "Z";
                             return (
                               <span key="preview" className="library-cell library-cell-preview">
                                 <svg
@@ -953,7 +958,13 @@ export default function Library({ onTrackSelect, onAnalysisStarted, onAnalysisFa
                                   preserveAspectRatio="none"
                                   aria-hidden="true"
                                 >
-                                  <g fill="rgba(0, 150, 256, 0.65)">{rects}</g>
+                                  <path
+                                    d={d}
+                                    fill="rgba(0, 150, 256, 0.65)"
+                                    stroke="rgba(0, 150, 256, 0.9)"
+                                    strokeWidth={0.5}
+                                    strokeLinejoin="round"
+                                  />
                                 </svg>
                               </span>
                             );
