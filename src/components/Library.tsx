@@ -212,20 +212,24 @@ function buildPreviewPaths(
   const hasBands = !!be && be.data.length > 0 && be.buckets > 0;
 
   /** Closed sub-envelope over columns [a, b) — top edge over the max
-   * line, bottom edge back over the min line. */
+   * line, bottom edge back over the min line. Uses right edge of each
+   * column for max envelope and left edge for min envelope so paths
+   * touch adjacent runs without gaps. */
   const subPath = (a: number, b: number): string => {
     const w = PREVIEW_H / PREVIEW_COLS;
     let d = "";
+    // Max envelope: right edge of each column (c+1)*w
     for (let c = a; c < b; c++) {
       const mx = ((barMax[c] ?? 0) - lo) / span;
-      const x = (c * w + w / 2).toFixed(1);
-      const y = ((1 - mx) * PREVIEW_H).toFixed(1);
+      const x = ((c + 1) * w).toFixed(3);
+      const y = ((1 - mx) * PREVIEW_H).toFixed(3);
       d += c === a ? `M${x} ${y}` : `L${x} ${y}`;
     }
+    // Min envelope: left edge of each column c*w
     for (let c = b - 1; c >= a; c--) {
       const mn = ((barMin[c] ?? 0) - lo) / span;
-      const x = (c * w + w / 2).toFixed(1);
-      const y = ((1 - mn) * PREVIEW_H).toFixed(1);
+      const x = (c * w).toFixed(3);
+      const y = ((1 - mn) * PREVIEW_H).toFixed(3);
       d += `L${x} ${y}`;
     }
     return d + "Z";
@@ -299,36 +303,26 @@ function buildPreviewPaths(
   }
 
   if (mode === "3band" && hasBands) {
-    // Three stacked flat envelopes — blue=low, amber=mid, white=high — each
+    // Three stacked continuous envelopes — blue=low, amber=mid, white=high — each
     // a height proportional to its normalized energy, mirrored around the
     // center line (same semantics as the player's 3-Band mode).
     const w = PREVIEW_H / PREVIEW_COLS;
-    const LEVELS = 8;
+    const LEVELS = 16; // More levels for smoother gradients
     const out: PreviewPaths = [];
     for (let band = 0; band < 3; band++) {
       const color = rgbStr(GRID_BAND_COLORS[band]);
-      let runStart = -1;
-      let runLevel = -1;
-      const flush = (end: number) => {
-        if (runStart < 0 || runLevel < 0) return;
-        const h = Math.max(0.5, (runLevel / LEVELS) * 0.5 * PREVIEW_H);
-        const x0 = (runStart * w + w * 0.15).toFixed(1);
-        const x1 = (end * w - w * 0.15).toFixed(1);
-        out.push({
-          d: `M${x0} ${(PREVIEW_H / 2 - h).toFixed(1)}L${x1} ${(PREVIEW_H / 2 - h).toFixed(1)}L${x1} ${(PREVIEW_H / 2 + h).toFixed(1)}L${x0} ${(PREVIEW_H / 2 + h).toFixed(1)}Z`,
-          fill: color,
-        });
+      // Group consecutive columns by quantized level (same as blue/rgb modes)
+      const levelOf = (b: number) => {
+        const e = colBands[b * 3 + band] ?? 0;
+        const lvl = e >= 0.01 ? Math.round((e / 1) * (LEVELS - 1)) : 0;
+        return Math.min(LEVELS - 1, Math.max(0, lvl));
       };
-      for (let b = 0; b <= PREVIEW_COLS; b++) {
-        const e = b < PREVIEW_COLS ? colBands[b * 3 + band] ?? 0 : -1;
-        const lvl = e >= 0.01 ? Math.round((e / 1) * LEVELS) : -1;
-        if (lvl !== runLevel) {
-          flush(b);
-          runStart = b;
-          runLevel = lvl;
-          if (b === PREVIEW_COLS) break;
-        }
-      }
+      out.push(...runPaths(levelOf, (lvl) => {
+        const h = Math.max(0.5, (lvl / (LEVELS - 1)) * 0.5 * PREVIEW_H);
+        const x0 = (runStart * w + w * 0.15).toFixed(3);
+        const x1 = (end * w - w * 0.15).toFixed(3);
+        return `M${x0} ${(PREVIEW_H / 2 - h).toFixed(3)}L${x1} ${(PREVIEW_H / 2 - h).toFixed(3)}L${x1} ${(PREVIEW_H / 2 + h).toFixed(3)}L${x0} ${(PREVIEW_H / 2 + h).toFixed(3)}Z`;
+      }));
     }
     // Underlay: the full envelope in a neutral tint so the shape reads even
     // where all three bands are near zero.
