@@ -249,6 +249,30 @@ impl OnePoleLowpass {
     }
 }
 
+/// Two cascaded one-pole lowpass stages (−12 dB/oct roll-off).
+///
+/// A single pole rolls off at −6 dB/oct, so its stopband leaks a lot of
+/// energy into the neighbouring band (e.g. an 8 kHz hat still drives the
+/// "mid" band). Two cascaded stages keep the bands far cleaner while
+/// staying O(n).
+struct TwoPoleLowpass {
+    a: OnePoleLowpass,
+    b: OnePoleLowpass,
+}
+
+impl TwoPoleLowpass {
+    fn new(cutoff_hz: f32, sample_rate: u32) -> Self {
+        Self {
+            a: OnePoleLowpass::new(cutoff_hz, sample_rate),
+            b: OnePoleLowpass::new(cutoff_hz, sample_rate),
+        }
+    }
+
+    fn process(&mut self, x: f32) -> f32 {
+        self.b.process(self.a.process(x))
+    }
+}
+
 /// Band boundaries (Hz) for the 3-band colored waveform
 const LOW_CUTOFF_HZ: f32 = 250.0;
 const MID_CUTOFF_HZ: f32 = 4000.0;
@@ -256,8 +280,9 @@ const MID_CUTOFF_HZ: f32 = 4000.0;
 /// Compute per-bucket low/mid/high band energies from mono audio.
 ///
 /// Used for Rekordbox-style colored waveforms (Blue / RGB / 3-Band modes).
-/// Runs three one-pole IIR filters over the audio:
-/// - low band = lowpass(LOW_CUTOFF_HZ)
+/// Runs two cascaded-pole IIR filters over the audio:
+/// - low band = highpass(lowpass(LOW_CUTOFF_HZ)) — removes DC so a slow
+///   volume swell cannot register as "bass energy"
 /// - high band = x - lowpass(MID_CUTOFF_HZ)
 /// - mid band = lowpass(MID_CUTOFF_HZ) - lowpass(LOW_CUTOFF_HZ)
 ///
@@ -282,8 +307,8 @@ pub fn generate_band_energies(
     let total_frames = mono_audio.len();
     let frames_per_bucket = ((total_frames as f64 / buckets as f64).ceil() as usize).max(1);
 
-    let mut lp_low = OnePoleLowpass::new(LOW_CUTOFF_HZ, sample_rate);
-    let mut lp_mid = OnePoleLowpass::new(MID_CUTOFF_HZ, sample_rate);
+    let mut lp_low = TwoPoleLowpass::new(LOW_CUTOFF_HZ, sample_rate);
+    let mut lp_mid = TwoPoleLowpass::new(MID_CUTOFF_HZ, sample_rate);
 
     // Per-bucket sum-of-squares for each band
     let mut low_sq = 0.0f32;

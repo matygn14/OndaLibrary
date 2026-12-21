@@ -379,29 +379,47 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
     };
 
     if (waveformColor === "blue" && hasBands) {
-      // Blue: bright blue→white envelope driven by high-band energy,
-      // with a darker blue core overlaid where the low band dominates.
+      // Blue (Rekordbox style): the envelope height carries loudness; the
+      // colour goes from a celeste (light-blue) base toward white on
+      // bright high-frequency transients (hi-hats, cymbals).
+      //
+      // We do NOT use a low↔high *ratio*: in most material the low band
+      // (kick/bass floor) is a near-constant ~10× the high band, so that
+      // ratio is pinned in a narrow range and the whole view collapses to
+      // one flat colour. The high band, by contrast, is spiky (≈0 between
+      // transients, peaks on them) — that spikiness is the contrast that
+      // should light up the highlights. So we drive the colour from the
+      // high-band level, contrast-stretched by percentile so a single
+      // loud transient can't crush the rest.
+      const bright = new Array<number>(width).fill(0);
+      for (let x = 0; x < width; x++) bright[x] = bandFor(x, 2);
+      const sorted = [...bright].sort((a, b) => a - b);
+      const pLo = sorted[Math.floor((sorted.length - 1) * 0.02)] ?? 0;
+      const pHi = sorted[Math.floor((sorted.length - 1) * 0.99)] ?? 0;
+      const span = Math.max(pHi - pLo, 1e-6);
       for (let x = 0; x < width; x++) {
         const [cx, yMin, h] = colRect(x);
-        const highE = bandFor(x, 2);
-        ctx.fillStyle = lerpColor([74, 158, 255], [235, 245, 255], highE);
+        let t = ((bright[x] ?? 0) - pLo) / span;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        t = Math.pow(t, 0.7); // open up the celeste base, keep the white peaks
+        ctx.fillStyle = lerpColor([135, 206, 235], [245, 250, 255], t);
         ctx.fillRect(cx, yMin, 1, h);
-
-        const lowE = bandFor(x, 0);
-        if (lowE > 0.02) {
-          const coreH = Math.max(1, lowE * maxAmplitude * 0.6);
-          ctx.fillStyle = "rgba(23,74,153,0.9)";
-          ctx.fillRect(cx, centerY - coreH / 2, 1, coreH);
-        }
       }
     } else if (waveformColor === "rgb" && hasBands) {
-      // RGB: per-point color from the band mix — red=low (kick/bass),
-      // green=mid (vocals/synths), blue=high (hi-hats/cymbals).
+      // RGB: per-point color from the spectral mix — red=low (kick/bass),
+      // green=mid (vocals/synths), blue=high (hi-hats/cymbals). Using the
+      // relative share of each band (not its absolute level) so the mix
+      // stays stable regardless of the passage's loudness.
       for (let x = 0; x < width; x++) {
         const [cx, yMin, h] = colRect(x);
-        const r = Math.round(bandFor(x, 0) * 255);
-        const g = Math.round(bandFor(x, 1) * 255);
-        const b = Math.round(bandFor(x, 2) * 255);
+        const lowE = bandFor(x, 0);
+        const midE = bandFor(x, 1);
+        const highE = bandFor(x, 2);
+        const total = lowE + midE + highE;
+        const share = (v: number) => (total > 0 ? (v / total) * 255 : 0);
+        const r = Math.round(share(lowE));
+        const g = Math.round(share(midE));
+        const b = Math.round(share(highE));
         ctx.fillStyle = `rgb(${r},${g},${b})`;
         ctx.fillRect(cx, yMin, 1, h);
       }

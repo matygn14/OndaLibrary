@@ -3,9 +3,11 @@ import type { ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from '@tauri-apps/api/core';
 import type { Track } from "../types/track";
-import type { TrackWithAnalysis, AnalysisData, WaveformData } from "../types/track";
+import type { TrackWithAnalysis, AnalysisData, WaveformData, BandEnergies } from "../types/track";
 import { listTracks, importFolder, pickImportFolder, importTrack, pickImportTrack, removeTrackFromCollection, getTrackWithAnalysis } from "../api/library";
 import { onAnalysisProgress } from "../api/analysis";
+import { getSettings } from "../api/settings";
+import type { UiSettings } from "../types/settings";
 import type { AnalysisProgress } from "../types/analysis";
 import TrackContextMenu, { type TrackMenuState } from "./TrackContextMenu";
 import ConfirmDialog from "./ConfirmDialog";
@@ -72,6 +74,279 @@ const AUDIO_EXTENSIONS = new Set([
 /** A dropped path that we accept as a track file (audio extension). */
 const isAudioPath = (p: string) =>
   AUDIO_EXTENSIONS.has(basename(p).split(".").pop()?.toLowerCase() ?? "");
+
+// ===== Grid waveform preview (colored, Rekordbox-style) =====
+
+const PREVIEW_COLS = 120;
+const PREVIEW_H = 100; // viewBox height
+
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const mix3 = (
+  a: [number, number, number],
+  b: [number, number, number],
+  t: number
+): [number, number, number] => [
+  lerp(a[0], b[0], t),
+  lerp(a[1], b[1], t),
+  lerp(a[2], b[2], t),
+];
+const rgbStr = (c: [number, number, number] | number[]) =>
+  `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`;
+
+/** Celeste base → near-white, same stops as the player's Blue mode. */
+const BLUE_BASE: [number, number, number] = [135, 206, 235];
+const BLUE_PEAK: [number, number, number] = [245, 250, 255];
+/** low=blue, mid=amber, high=white — mirrors the player's BAND_COLORS. */
+const GRID_BAND_COLORS: [number, number, number][] = [
+  [37, 99, 235],
+  [245, 158, 11],
+  [255, 255, 255],
+];
+
+type PreviewPaths = Array<{ d: string; fill: string; stroke?: string }>;
+
+/**
+ * Parse the cached analysis once per track and keep it usable across
+ * re-renders: the JSON strings are large (thousands of buckets) and 500
+ * visible rows re-parsing them on every mode switch would jank.
+ */
+function parsePreview(
+  analysis: AnalysisData
+):
+  | { analysis: AnalysisData; wf: WaveformData; be: BandEnergies | null }
+  | null {
+  let wf: WaveformData | null = null;
+  try {
+    const p = JSON.parse(analysis.waveform_json);
+    if (p?.data?.length > 0 && (p.buckets ?? 0) > 0) {
+      wf = {
+        buckets: p.buckets,
+        sample_rate: p.sample_rate ?? 0,
+        duration_secs: p.duration_secs ?? 0,
+        data: p.data,
+      };
+    }
+  } catch (e) {
+    console.error("Failed to parse waveform JSON:", e);
+  }
+  if (!wf) return null;
+  let be: BandEnergies | null = null;
+  if (analysis.band_energy_json) {
+    try {
+      const p = JSON.parse(analysis.band_energy_json);
+      if (p?.data?.length > 0 && (p.buckets ?? 0) > 0) {
+        be = {
+          buckets: p.buckets,
+          sample_rate: p.sample_rate ?? 0,
+          duration_secs: p.duration_secs ?? 0,
+          data: p.data,
+        };
+      }
+    } catch {
+      // Band data optional — preview falls back to the solid color.
+    }
+  }
+  return { analysis, wf, be };
+}
+
+/**
+ * Build the colored preview paths for one grid cell. Colors use the same
+ * semantics as the player (Blue: celeste base lighting toward white on
+ * high-band transients; RGB: red=low/green=mid/blue=high spectral share;
+ * 3-Band: blue/amber/white stacked envelopes).
+ *
+ * Cells are small and there can be 500 rows, so instead of one path per
+ * column we group consecutive columns that share a quantized color into a
+ * single envelope sub-path — usually a handful of <path> elements per cell.
+ */
+function buildPreviewPaths(
+  mode: UiSettings["waveform_color"],
+  wf: WaveformData,
+  be: BandEnergies | null
+): PreviewPaths {
+  const nW = wf.buckets;
+  const data = wf.data;
+  // Decimate the min/max envelope to the fixed column count.
+  const barMin = new Array<number>(PREVIEW_COLS).fill(0);
+  const barMax = new Array<number>(PREVIEW_COLS).fill(0);
+  for (let i = 0; i < nW; i++) {
+    const mn = data[i * 2] ?? 0;
+    const mx = data[i * 2 + 1] ?? 0;
+    const b = Math.min(PREVIEW_COLS - 1, Math.floor((i * PREVIEW_COLS) / nW));
+    if (mn < barMin[b]) barMin[b] = mn;
+    if (mx > barMax[b]) barMax[b] = mx;
+  }
+  let lo = 0;
+  let hi = 0;
+  for (let b = 0; b < PREVIEW_COLS; b++) {
+    const mn = barMin[b] ?? 0;
+    const mx = barMax[b] ?? 0;
+    if (mn < lo) lo = mn;
+    if (mx > hi) hi = mx;
+  }
+  const span = hi - lo || 1;
+
+  // Per-column band energies, averaged over the source buckets a column
+  // spans (same mapping as the player's bandFor).
+  const colBands = new Array<number>(PREVIEW_COLS * 3).fill(0);
+  const counts = new Array<number>(PREVIEW_COLS).fill(0);
+  if (be && be.data.length > 0 && be.buckets > 0) {
+    for (let i = 0; i < be.buckets; i++) {
+      const b = Math.min(
+        PREVIEW_COLS - 1,
+        Math.floor((i * PREVIEW_COLS) / be.buckets)
+      );
+      colBands[b * 3] += be.data[i * 3] ?? 0;
+      colBands[b * 3 + 1] += be.data[i * 3 + 1] ?? 0;
+      colBands[b * 3 + 2] += be.data[i * 3 + 2] ?? 0;
+      counts[b] += 1;
+    }
+    for (let b = 0; b < PREVIEW_COLS; b++) {
+      if (counts[b] > 0) {
+        for (let k = 0; k < 3; k++) {
+          colBands[b * 3 + k] = (colBands[b * 3 + k] ?? 0) / counts[b];
+        }
+      }
+    }
+  }
+  const hasBands = !!be && be.data.length > 0 && be.buckets > 0;
+
+  /** Closed sub-envelope over columns [a, b) — top edge over the max
+   * line, bottom edge back over the min line. */
+  const subPath = (a: number, b: number): string => {
+    const w = PREVIEW_H / PREVIEW_COLS;
+    let d = "";
+    for (let c = a; c < b; c++) {
+      const mx = ((barMax[c] ?? 0) - lo) / span;
+      const x = (c * w + w / 2).toFixed(1);
+      const y = ((1 - mx) * PREVIEW_H).toFixed(1);
+      d += c === a ? `M${x} ${y}` : `L${x} ${y}`;
+    }
+    for (let c = b - 1; c >= a; c--) {
+      const mn = ((barMin[c] ?? 0) - lo) / span;
+      const x = (c * w + w / 2).toFixed(1);
+      const y = ((1 - mn) * PREVIEW_H).toFixed(1);
+      d += `L${x} ${y}`;
+    }
+    return d + "Z";
+  };
+
+  /** Group consecutive columns by an integer "level", draw one
+   * sub-envelope path per run. */
+  const runPaths = (
+    levelOf: (b: number) => number,
+    colorOf: (level: number) => string
+  ): PreviewPaths => {
+    const out: PreviewPaths = [];
+    let runStart = 0;
+    let runLevel = levelOf(0);
+    for (let b = 1; b <= PREVIEW_COLS; b++) {
+      const lv = b < PREVIEW_COLS ? levelOf(b) : -2; // sentinel: force flush
+      if (lv !== runLevel) {
+        out.push({ d: subPath(runStart, b), fill: colorOf(runLevel) });
+        runStart = b;
+        runLevel = lv;
+      }
+    }
+    return out;
+  };
+
+  const full = subPath(0, PREVIEW_COLS);
+
+  if (mode === "blue" && hasBands) {
+    // High-band level drives the color (same stretch as the player: p2→p99,
+    // gamma 0.7). Quantized into 10 steps so runs stay cheap.
+    const highs = colBands.filter((_, i) => i % 3 === 2);
+    const sorted = [...highs].sort((a, b) => a - b);
+    const pLo = sorted[Math.floor((sorted.length - 1) * 0.02)] ?? 0;
+    const pHi = sorted[Math.floor((sorted.length - 1) * 0.99)] ?? 0;
+    const stretch = Math.max(pHi - pLo, 1e-6);
+    const LEVELS = 10;
+    const levelOf = (b: number) => {
+      const v = colBands[b * 3 + 2] ?? 0;
+      let t = (v - pLo) / stretch;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      t = Math.pow(t, 0.7);
+      return Math.round(t * (LEVELS - 1));
+    };
+    return runPaths(levelOf, (lvl) =>
+      lvl <= 0
+        ? "rgba(135, 206, 235, 0.65)"
+        : rgba(mix3(BLUE_BASE, BLUE_PEAK, lvl / (LEVELS - 1)), 0.65)
+    );
+  }
+
+  if (mode === "rgb" && hasBands) {
+    // Spectral mix per column: red=low, green=mid, blue=high share. Each
+    // channel is quantized to 4 steps so runs of similar mix share one path.
+    const STEPS = 4;
+    const levelOf = (b: number) => {
+      const lowE = colBands[b * 3] ?? 0;
+      const midE = colBands[b * 3 + 1] ?? 0;
+      const highE = colBands[b * 3 + 2] ?? 0;
+      const total = lowE + midE + highE;
+      const share = (v: number) =>
+        total > 0 ? Math.min(STEPS - 1, Math.round((v / total) * STEPS)) : 0;
+      return share(lowE) * STEPS * STEPS + share(midE) * STEPS + share(highE);
+    };
+    const colorOf = (lv: number) => {
+      const b_ = lv % STEPS;
+      const g_ = Math.floor(lv / STEPS) % STEPS;
+      const r_ = Math.floor(lv / (STEPS * STEPS)) % STEPS;
+      return rgba([r_ * 64, g_ * 64, b_ * 64], 0.65);
+    };
+    return runPaths(levelOf, colorOf);
+  }
+
+  if (mode === "3band" && hasBands) {
+    // Three stacked flat envelopes — blue=low, amber=mid, white=high — each
+    // a height proportional to its normalized energy, mirrored around the
+    // center line (same semantics as the player's 3-Band mode).
+    const w = PREVIEW_H / PREVIEW_COLS;
+    const LEVELS = 8;
+    const out: PreviewPaths = [];
+    for (let band = 0; band < 3; band++) {
+      const color = rgbStr(GRID_BAND_COLORS[band]);
+      let runStart = -1;
+      let runLevel = -1;
+      const flush = (end: number) => {
+        if (runStart < 0 || runLevel < 0) return;
+        const h = Math.max(0.5, (runLevel / LEVELS) * 0.5 * PREVIEW_H);
+        const x0 = (runStart * w + w * 0.15).toFixed(1);
+        const x1 = (end * w - w * 0.15).toFixed(1);
+        out.push({
+          d: `M${x0} ${(PREVIEW_H / 2 - h).toFixed(1)}L${x1} ${(PREVIEW_H / 2 - h).toFixed(1)}L${x1} ${(PREVIEW_H / 2 + h).toFixed(1)}L${x0} ${(PREVIEW_H / 2 + h).toFixed(1)}Z`,
+          fill: color,
+        });
+      };
+      for (let b = 0; b <= PREVIEW_COLS; b++) {
+        const e = b < PREVIEW_COLS ? colBands[b * 3 + band] ?? 0 : -1;
+        const lvl = e >= 0.01 ? Math.round((e / 1) * LEVELS) : -1;
+        if (lvl !== runLevel) {
+          flush(b);
+          runStart = b;
+          runLevel = lvl;
+          if (b === PREVIEW_COLS) break;
+        }
+      }
+    }
+    // Underlay: the full envelope in a neutral tint so the shape reads even
+    // where all three bands are near zero.
+    out.push({
+      d: full,
+      fill: "rgba(135, 206, 235, 0.15)",
+    });
+    return out;
+  }
+
+  // Fallback: solid blue (legacy track without band data).
+  return [{ d: full, fill: "rgba(0, 150, 256, 0.65)", stroke: "rgba(0, 150, 256, 0.9)" }];
+}
+
+function rgba(c: [number, number, number] | number[], a: number): string {
+  return `rgba(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])},${a})`;
+}
+
 
 const COLUMNS: ColumnDef[] = [
   { key: "title", label: "Título", width: "1.8fr", defaultVisible: true, render: (t) => t.title ?? "" },
@@ -313,6 +588,40 @@ export default function Library({ onTrackSelect, onAnalysisStarted, onAnalysisFa
     analysisCacheRef.current = analysisCache;
   }, [analysisCache]);
   const loadedCountRef = useRef(0);
+
+  // Parsed waveform + band data for each analyzed track, computed once per
+  // cache change so mode switches re-color every preview without re-parsing
+  // thousands of buckets of JSON per cell.
+  const parsedPreviews = useMemo(
+    () =>
+      new Map(
+        [...analysisCache].map(([id, a]) => [id, parsePreview(a)] as const)
+      ),
+    [analysisCache]
+  );
+
+  // Selected waveform color mode — shared with the player: it loads from
+  // settings and re-renders every grid preview when the Preferences dialog
+  // saves a new value ("se cambia para todos").
+  const [waveformColor, setWaveformColor] = useState<UiSettings["waveform_color"]>("blue");
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const cfg = await getSettings();
+        if (!cancelled) setWaveformColor(cfg.ui.waveform_color);
+      } catch (e) {
+        console.error("Failed to load settings:", e);
+      }
+    };
+    load();
+    const onUpdated = () => load();
+    window.addEventListener("onda:settings-updated", onUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("onda:settings-updated", onUpdated);
+    };
+  }, []);
 
   useEffect(() => {
     loadedCountRef.current = tracks.length;
@@ -890,88 +1199,37 @@ export default function Library({ onTrackSelect, onAnalysisStarted, onAnalysisFa
                     if (c.key === "preview") {
                       // Waveform preview from analysis data. The cell has a
                       // fixed height (1.4em, same as the row's text) so
-                      // showing the waveform never changes row height.
-                      const analysis = analysisCache.get(t.id);
-                      if (analysis?.waveform_json) {
-                        try {
-                          const parsed: WaveformData = JSON.parse(analysis.waveform_json);
-                          const data = parsed.data;
-                          const nBuckets = parsed.buckets ?? 0;
-                          if (data && data.length > 0 && nBuckets > 0) {
-                            // Full waveform, rendered small: one envelope
-                            // column (min/max) per SVG slot. Instead of
-                            // bars, the min/max lines are joined into a
-                            // single filled path (top edge = max, bottom
-                            // edge = min, closed), which reads as the
-                            // actual waveform shape. The SVG viewBox is
-                            // fixed and preserveAspectRatio="none"
-                            // stretches it to the cell, so the whole track
-                            // is always visible.
-                            const cols = 120;
-                            const barMin = new Array<number>(cols).fill(0);
-                            const barMax = new Array<number>(cols).fill(0);
-                            for (let i = 0; i < nBuckets; i++) {
-                              const mn = data[i * 2] ?? 0;
-                              const mx = data[i * 2 + 1] ?? 0;
-                              const b = Math.min(
-                                cols - 1,
-                                Math.floor((i * cols) / nBuckets)
-                              );
-                              if (mn < barMin[b]) barMin[b] = mn;
-                              if (mx > barMax[b]) barMax[b] = mx;
-                            }
-                            // Normalize across the whole track so quiet vs
-                            // loud sections stay proportionally shaped.
-                            let lo = 0;
-                            let hi = 0;
-                            for (let b = 0; b < cols; b++) {
-                              const mn = barMin[b] ?? 0;
-                              const mx = barMax[b] ?? 0;
-                              if (mn < lo) lo = mn;
-                              if (mx > hi) hi = mx;
-                            }
-                            const span = hi - lo || 1;
-                            const H = 100; // viewBox height
-                            const w = H / cols;
-                            // Top edge: left → right over the max line.
-                            // Bottom edge: right → left over the min line,
-                            // closing the envelope into one polygon.
-                            let d = "";
-                            for (let b = 0; b < cols; b++) {
-                              const mx = (barMax[b] - lo) / span;
-                              const x = (b * w + w / 2).toFixed(1);
-                              const y = ((1 - mx) * H).toFixed(1);
-                              d += b === 0 ? `M${x} ${y}` : `L${x} ${y}`;
-                            }
-                            for (let b = cols - 1; b >= 0; b--) {
-                              const mn = (barMin[b] - lo) / span;
-                              const x = (b * w + w / 2).toFixed(1);
-                              const y = ((1 - mn) * H).toFixed(1);
-                              d += `L${x} ${y}`;
-                            }
-                            d += "Z";
-                            return (
-                              <span key="preview" className="library-cell library-cell-preview">
-                                <svg
-                                  className="library-preview-svg"
-                                  viewBox={`0 0 ${H} ${H}`}
-                                  preserveAspectRatio="none"
-                                  aria-hidden="true"
-                                >
-                                  <path
-                                    d={d}
-                                    fill="rgba(0, 150, 256, 0.65)"
-                                    stroke="rgba(0, 150, 256, 0.9)"
-                                    strokeWidth={0.5}
-                                    strokeLinejoin="round"
-                                  />
-                                </svg>
-                              </span>
-                            );
-                          }
-                        } catch (e) {
-                          console.error("Failed to parse waveform JSON:", e);
-                        }
+                      // showing the waveform never changes row height. The
+                      // colored rendering follows the selected waveform
+                      // color mode (same as the player).
+                      const pv = parsedPreviews.get(t.id) ?? null;
+                      if (pv) {
+                        const paths = buildPreviewPaths(
+                          waveformColor,
+                          pv.wf,
+                          pv.be
+                        );
+                        return (
+                          <span key="preview" className="library-cell library-cell-preview">
+                            <svg
+                              className="library-preview-svg"
+                              viewBox={`0 0 ${PREVIEW_H} ${PREVIEW_H}`}
+                              preserveAspectRatio="none"
+                              aria-hidden="true"
+                            >
+                              {paths.map((p, i) => (
+                                <path
+                                  key={i}
+                                  d={p.d}
+                                  fill={p.fill}
+                                  stroke={i === 0 ? p.stroke : undefined}
+                                  strokeWidth={i === 0 ? 0.5 : undefined}
+                                  strokeLinejoin="round"
+                                />
+                              ))}
+                            </svg>
+                          </span>
+                        );
                       }
                       return (
                         <span key="preview" className="library-cell library-cell-preview">
