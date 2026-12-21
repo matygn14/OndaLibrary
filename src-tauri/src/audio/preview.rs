@@ -134,6 +134,26 @@ impl PreviewPlayer {
         // Build stream config
         let (stream_config, sample_format) = self.build_stream_config(&device)?;
 
+        // The stream may run at a different sample rate than the decoded
+        // data (e.g. the device default 44.1kHz vs the configured 48kHz):
+        // resample so playback stays at the correct speed. Resampling
+        // preserves total duration, so duration_ms is unchanged.
+        let stream_rate = stream_config.sample_rate.0;
+        let mut decoded = decoded;
+        if decoded.sample_rate != stream_rate {
+            use crate::audio::utils::resample_audio;
+            let resampled = resample_audio(
+                decoded.data,
+                decoded.sample_rate,
+                stream_rate,
+                decoded.channels,
+            )?;
+            let ch = decoded.channels.max(1) as usize;
+            decoded.data = resampled;
+            decoded.sample_rate = stream_rate;
+            decoded.duration_frames = (decoded.data.len() / ch) as u64;
+        }
+
         // Create preview handle
         let handle = PreviewHandle::new(track_id, &decoded);
         if start_ms > 0 {

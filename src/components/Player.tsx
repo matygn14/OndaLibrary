@@ -261,25 +261,29 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
     const centerY = height / 2;
     const maxAmplitude = height / 2 - 2; // leave 2px margin
 
-    // Draw waveform bars
-    const barWidth = Math.max(1, width / buckets);
-
+    // Draw waveform bars. Use one bar per pixel column: with 2000+
+    // buckets, one bar per bucket overflows the canvas and hides the
+    // tail of the track. Each column covers the bucket range that falls
+    // within it (min of mins, max of maxes).
     ctx.fillStyle = '#4a9eff'; // Waveform color
     ctx.strokeStyle = '#4a9eff';
 
-    for (let i = 0; i < buckets; i++) {
-      const min = data[i * 2];
-      const max = data[i * 2 + 1];
+    for (let x = 0; x < width; x++) {
+      const from = Math.floor((x / width) * buckets);
+      const to = Math.min(buckets, from + 1);
+      if (from >= buckets) break;
+      let colMin = 0;
+      let colMax = 0;
+      for (let i = from; i < to; i++) {
+        const mn = data[i * 2];
+        const mx = data[i * 2 + 1];
+        if (mn !== undefined && mn < colMin) colMin = mn;
+        if (mx !== undefined && mx > colMax) colMax = mx;
+      }
 
-      // Convert amplitude (-1 to 1) to pixel coordinates
-      const yMin = centerY - max * maxAmplitude;
-      const yMax = centerY - min * maxAmplitude;
-      const barHeight = yMax - yMin;
-
-      const x = i * barWidth;
-
-      // Draw the waveform bar (vertical line from min to max)
-      ctx.fillRect(x, yMin, barWidth, barHeight);
+      const yMin = centerY - colMax * maxAmplitude;
+      const yMax = centerY - colMin * maxAmplitude;
+      ctx.fillRect(x, yMin, 1, Math.max(1, yMax - yMin));
     }
 
     // Draw playhead overlay

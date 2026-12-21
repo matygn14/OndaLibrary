@@ -888,47 +888,73 @@ export default function Library({ onTrackSelect, onAnalysisStarted, onAnalysisFa
               >
                 {visibleCols.map((c) => {
                     if (c.key === "preview") {
-                      // Waveform visualization from analysis data
+                      // Waveform preview from analysis data. The cell has a
+                      // fixed height (1.4em, same as the row's text) so
+                      // showing the waveform never changes row height.
                       const analysis = analysisCache.get(t.id);
-                      if (analysis && analysis.waveform_json) {
+                      if (analysis?.waveform_json) {
                         try {
                           const parsed: WaveformData = JSON.parse(analysis.waveform_json);
-                          const data = parsed?.data;
-                          if (data && data.length > 0) {
-                            // data is interleaved min/max pairs. A loop keeps
-                            // this cheap: spreading 4000 floats into
-                            // Math.max/Min blows the call stack on big tracks.
-                            let maxVal = data[0] ?? 0;
-                            let minVal = data[0] ?? 0;
-                            for (let i = 1; i < data.length; i++) {
-                              const v = data[i];
-                              if (v > maxVal) maxVal = v;
-                              if (v < minVal) minVal = v;
+                          const data = parsed.data;
+                          const nBuckets = parsed.buckets ?? 0;
+                          if (data && data.length > 0 && nBuckets > 0) {
+                            // Full-waveform thumbnail: one envelope column
+                            // (min/max) per SVG slot, stretched to the cell
+                            // width. The SVG viewBox is fixed and
+                            // preserveAspectRatio="none" scales it to the
+                            // cell, so the whole waveform is always visible
+                            // no matter the column width or window size.
+                            const cols = 60;
+                            const barMin = new Array<number>(cols).fill(0);
+                            const barMax = new Array<number>(cols).fill(0);
+                            for (let i = 0; i < nBuckets; i++) {
+                              const mn = data[i * 2] ?? 0;
+                              const mx = data[i * 2 + 1] ?? 0;
+                              const b = Math.min(
+                                cols - 1,
+                                Math.floor((i * cols) / nBuckets)
+                              );
+                              if (mn < barMin[b]) barMin[b] = mn;
+                              if (mx > barMax[b]) barMax[b] = mx;
                             }
-                            const range = maxVal - minVal || 1;
-                            const visibleBars = Math.min(parsed.buckets, 20);
-                            const barWidth = 1 / visibleBars;
-                            const bars = Array.from({ length: visibleBars }, (_, i) => {
-                              const idx = Math.floor((i * data.length) / visibleBars);
-                              const d = data[idx] ?? minVal;
-                              const height = Math.max(0, Math.round(((d - minVal) / range) * 50));
+                            // Normalize across the whole track so quiet vs
+                            // loud sections stay proportionally shaped.
+                            let lo = 0;
+                            let hi = 0;
+                            for (let b = 0; b < cols; b++) {
+                              const mn = barMin[b] ?? 0;
+                              const mx = barMax[b] ?? 0;
+                              if (mn < lo) lo = mn;
+                              if (mx > hi) hi = mx;
+                            }
+                            const span = hi - lo || 1;
+                            const H = 100; // viewBox height
+                            const w = H / cols;
+                            const rects = Array.from({ length: cols }, (_, b) => {
+                              const mn = (barMin[b] - lo) / span;
+                              const mx = (barMax[b] - lo) / span;
+                              const top = (1 - mx) * H;
+                              const h = Math.max(0.5, (mx - mn) * H);
                               return (
-                                <div
-                                  key={i}
-                                  style={{
-                                    width: `${barWidth - 2}px`,
-                                    height: `${height}px`,
-                                    background: "rgba(0, 150, 256, 0.6)",
-                                    float: "left",
-                                    marginRight: "2px",
-                                    marginBottom: "2px",
-                                  }}
+                                <rect
+                                  key={b}
+                                  x={b * w}
+                                  y={top}
+                                  width={w * 0.9}
+                                  height={h}
                                 />
                               );
                             });
                             return (
-                              <span key="preview-waveform" style={{ overflow: "hidden", height: "50px" }}>
-                                {bars}
+                              <span key="preview" className="library-cell library-cell-preview">
+                                <svg
+                                  className="library-preview-svg"
+                                  viewBox={`0 0 ${H} ${H}`}
+                                  preserveAspectRatio="none"
+                                  aria-hidden="true"
+                                >
+                                  <g fill="rgba(0, 150, 256, 0.65)">{rects}</g>
+                                </svg>
                               </span>
                             );
                           }
@@ -936,7 +962,11 @@ export default function Library({ onTrackSelect, onAnalysisStarted, onAnalysisFa
                           console.error("Failed to parse waveform JSON:", e);
                         }
                       }
-                      return <span key="preview">{t.preview ?? ""}</span>;
+                      return (
+                        <span key="preview" className="library-cell library-cell-preview">
+                          {t.preview ?? ""}
+                        </span>
+                      );
                     }
                     const className = c.cellClassName
                       ? `library-cell ${c.cellClassName}`

@@ -653,6 +653,22 @@ body {
   height: 1.4em;
 }
 
+/* Celda de vista previa: altura fija (igual que las filas de texto, 1.4em)
+   para que al completarse el análisis y aparecer la waveform aquí, la altura
+   de la fila no cambie. El SVG de waveform se estira a todo el ancho y alto
+   de la celda (preserveAspectRatio="none" en el JSX). */
+.library-cell-preview {
+  height: 1.4em;
+  display: flex;
+  align-items: center;
+}
+
+.library-preview-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
 .library-cell-artwork .library-artwork {
   width: 100%;
   height: auto;
