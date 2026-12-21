@@ -50,7 +50,6 @@ pub struct Track {
 /// Track with analysis data included
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TrackWithAnalysis {
-    #[serde(flatten)]
     pub track: Track,
     pub analysis: Option<AnalysisData>,
 }

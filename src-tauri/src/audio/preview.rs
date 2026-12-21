@@ -238,8 +238,11 @@ impl PreviewPlayer {
                         return;
                     }
 
+                    // Position is tracked as a frame index (matches
+                    // PreviewHandle::set_position_ms / get_position_ms).
                     let mut pos =
-                        handle.position.load(std::sync::atomic::Ordering::Relaxed) as usize;
+                        handle.position.load(std::sync::atomic::Ordering::Relaxed) as usize
+                            * channels;
                     let len = data.len();
 
                     for frame in output.chunks_mut(channels) {
@@ -264,7 +267,7 @@ impl PreviewPlayer {
 
                     handle
                         .position
-                        .store(pos as u64, std::sync::atomic::Ordering::Relaxed);
+                        .store((pos / channels) as u64, std::sync::atomic::Ordering::Relaxed);
                 },
                 |e| tracing::error!("CPAL stream error: {}", e),
                 None,
@@ -294,8 +297,11 @@ impl PreviewPlayer {
                         return;
                     }
 
+                    // Position is tracked as a frame index (matches
+                    // PreviewHandle::set_position_ms / get_position_ms).
                     let mut pos =
-                        handle.position.load(std::sync::atomic::Ordering::Relaxed) as usize;
+                        handle.position.load(std::sync::atomic::Ordering::Relaxed) as usize
+                            * channels;
                     let len = data.len();
 
                     for frame in output.chunks_mut(channels) {
@@ -318,7 +324,7 @@ impl PreviewPlayer {
 
                     handle
                         .position
-                        .store(pos as u64, std::sync::atomic::Ordering::Relaxed);
+                        .store((pos / channels) as u64, std::sync::atomic::Ordering::Relaxed);
                 },
                 |e| tracing::error!("CPAL stream error: {}", e),
                 None,
@@ -348,8 +354,11 @@ impl PreviewPlayer {
                         return;
                     }
 
+                    // Position is tracked as a frame index (matches
+                    // PreviewHandle::set_position_ms / get_position_ms).
                     let mut pos =
-                        handle.position.load(std::sync::atomic::Ordering::Relaxed) as usize;
+                        handle.position.load(std::sync::atomic::Ordering::Relaxed) as usize
+                            * channels;
                     let len = data.len();
 
                     for frame in output.chunks_mut(channels) {
@@ -373,7 +382,7 @@ impl PreviewPlayer {
 
                     handle
                         .position
-                        .store(pos as u64, std::sync::atomic::Ordering::Relaxed);
+                        .store((pos / channels) as u64, std::sync::atomic::Ordering::Relaxed);
                 },
                 |e| tracing::error!("CPAL stream error: {}", e),
                 None,
