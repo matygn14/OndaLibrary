@@ -12,7 +12,7 @@ pub struct PreviewPlayer {
 }
 
 struct PreviewState {
-    handle: PreviewHandle,
+    handle: Arc<PreviewHandle>,
     stream: cpal::Stream,
     _decoded: DecodedTrack, // Keep decoded data alive
 }
@@ -172,9 +172,9 @@ impl PreviewPlayer {
             .play()
             .map_err(|e| AudioError::StreamError(e.to_string()))?;
 
-        // Store state
+        // Store state - no need to unwrap, handle is already Arc<PreviewHandle>
         let state = PreviewState {
-            handle: Arc::try_unwrap(handle_arc).unwrap(), // We know there's only one reference
+            handle: handle_arc,
             stream,
             _decoded: decoded,
         };
@@ -244,9 +244,10 @@ impl PreviewPlayer {
 
                     for frame in output.chunks_mut(channels) {
                         if pos >= len {
-                            // End of track - stop
+                            // End of track - stop playback but don't reset position to 0
                             handle.set_playing(false);
                             frame.fill(0.0);
+                            // Keep position as-is so Player can detect end-of-track
                             continue;
                         }
 
