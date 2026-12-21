@@ -267,8 +267,8 @@ pub fn init_library(app: &tauri::App) -> AppResult<()> {
     let app_handle = app.handle();
 
     // Get the config to find the masterdb path
-    let config = app_handle.state::<crate::utils::config::AppConfig>();
-    let masterdb_path = config.library.masterdb_path.clone();
+    let config = app_handle.state::<std::sync::Mutex<crate::utils::config::AppConfig>>();
+    let masterdb_path = config.lock().unwrap().library.masterdb_path.clone();
 
     // Resolve the masterdb path (handles fallback to default)
     let masterdb_path = if let Some(path) = masterdb_path {

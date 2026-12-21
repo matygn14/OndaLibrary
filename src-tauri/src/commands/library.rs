@@ -116,31 +116,36 @@ pub async fn import_folder(
 
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<ImportProgress>();
 
-    // Load config and derive library folder options
-    let config = app_handle.state::<crate::utils::config::AppConfig>();
-    let library_config = &config.library;
-
-    // Derive the library base path from masterdb_path (parent directory of the masterdb file)
-    // If masterdb_path is not set, fall back to the Documents/OndaLibrary folder
-    let library_base_path: Option<std::path::PathBuf> = library_config
-        .masterdb_path
-        .as_ref()
-        .map(|p| {
-            std::path::Path::new(p)
-                .parent()
-                .map(|parent| parent.to_path_buf())
-                .unwrap_or_default()
-        })
-        .or_else(|| {
-            directories::UserDirs::new().map(|dirs| {
-                dirs.document_dir()
-                    .map(|d| d.join("OndaLibrary"))
+    // Load config and derive library folder options (MutexGuard scoped to this block
+    // so it never crosses an await point, keeping the future Send).
+    let config = app_handle.state::<std::sync::Mutex<crate::utils::config::AppConfig>>();
+    let (copy_to_library, keep_library_organized, library_base_path) = {
+        let lock = config.lock().unwrap();
+        let library_config = lock.library.clone();
+        // Derive the library base path from masterdb_path (parent directory of the masterdb file)
+        // If masterdb_path is not set, fall back to the Documents/OndaLibrary folder
+        let library_base_path: Option<std::path::PathBuf> = library_config
+            .masterdb_path
+            .as_ref()
+            .map(|p| {
+                std::path::Path::new(p)
+                    .parent()
+                    .map(|parent| parent.to_path_buf())
                     .unwrap_or_default()
             })
-        });
-
-    let copy_to_library = library_config.copy_to_library;
-    let keep_library_organized = library_config.keep_library_organized;
+            .or_else(|| {
+                directories::UserDirs::new().map(|dirs| {
+                    dirs.document_dir()
+                        .map(|d| d.join("OndaLibrary"))
+                        .unwrap_or_default()
+                })
+            });
+        (
+            library_config.copy_to_library,
+            library_config.keep_library_organized,
+            library_base_path,
+        )
+    };
 
     // Clone the repo handle; the spawned task owns a local Scanner so it never
     // holds a std MutexGuard across an await (which would make the future !Send).
@@ -300,28 +305,36 @@ pub async fn import_track(
     use tauri::Manager;
     let normalized_path = normalize_windows_path(&path);
 
-    let config = app_handle.state::<crate::utils::config::AppConfig>();
-    let library_config = &config.library;
-
-    let library_base_path: Option<std::path::PathBuf> = library_config
-        .masterdb_path
-        .as_ref()
-        .map(|p| {
-            std::path::Path::new(p)
-                .parent()
-                .map(|parent| parent.to_path_buf())
-                .unwrap_or_default()
-        })
-        .or_else(|| {
-            directories::UserDirs::new().map(|dirs| {
-                dirs.document_dir()
-                    .map(|d| d.join("OndaLibrary"))
+    // Load config and derive library folder options (MutexGuard scoped to this block
+    // so it never crosses an await point, keeping the future Send).
+    let (copy_to_library, keep_library_organized, library_base_path) = {
+        let config = app_handle.state::<std::sync::Mutex<crate::utils::config::AppConfig>>();
+        let lock = config.lock().unwrap();
+        let library_config = lock.library.clone();
+        // Derive the library base path from masterdb_path (parent directory of the masterdb file)
+        // If masterdb_path is not set, fall back to the Documents/OndaLibrary folder
+        let library_base_path: Option<std::path::PathBuf> = library_config
+            .masterdb_path
+            .as_ref()
+            .map(|p| {
+                std::path::Path::new(p)
+                    .parent()
+                    .map(|parent| parent.to_path_buf())
                     .unwrap_or_default()
             })
-        });
-
-    let copy_to_library = library_config.copy_to_library;
-    let keep_library_organized = library_config.keep_library_organized;
+            .or_else(|| {
+                directories::UserDirs::new().map(|dirs| {
+                    dirs.document_dir()
+                        .map(|d| d.join("OndaLibrary"))
+                        .unwrap_or_default()
+                })
+            });
+        (
+            library_config.copy_to_library,
+            library_config.keep_library_organized,
+            library_base_path,
+        )
+    };
 
     let track_repo = library.tracks().clone();
     let path_buf = PathBuf::from(&normalized_path);

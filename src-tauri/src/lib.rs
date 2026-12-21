@@ -18,13 +18,14 @@ fn init_state(app: &tauri::App) -> AppResult<()> {
     // Load config
     let config = AppConfig::load()?;
     let thread_count = config.analysis.thread_count;
-    app.manage(config);
+    app.manage(std::sync::Mutex::new(config));
 
     // Initialize library (SQLite)
     library::init_library(app)?;
 
     // Initialize audio engine
-    let app_audio_config = app.state::<AppConfig>().audio.clone();
+    let app_config = app.state::<std::sync::Mutex<AppConfig>>();
+    let app_audio_config = app_config.lock().unwrap().audio.clone();
     let audio_config = crate::audio::AudioConfig::from(app_audio_config);
     let audio_engine = AudioEngine::new(audio_config)?;
     app.manage(audio_engine);
