@@ -210,7 +210,7 @@ impl TrackRepository {
             .optional()?;
         if let Some(track) = track {
             let analysis: Option<AnalysisData> = conn.query_row(
-                "SELECT track_id, bpm, bpm_confidence, key, is_minor, camelot, key_confidence, beatgrid_json, waveform_json, band_energy_json, loudness_lufs, loudness_true_peak, analyzed_at FROM analysis WHERE track_id = ?",
+                "SELECT track_id, bpm, bpm_confidence, key, key_is_minor, camelot, key_confidence, beatgrid_json, waveform_json, band_energy_json, loudness_lufs, loudness_true_peak, analyzed_at FROM analysis WHERE track_id = ?",
                 params![id],
                 |row| {
                     let analyzed_at_ts: i64 = row.get(12)?;
@@ -342,7 +342,7 @@ impl TrackRepository {
         let conn = self.pool.lock().unwrap();
         let now = Utc::now().timestamp_millis();
         conn.execute(
-            "INSERT OR REPLACE INTO analysis (track_id, bpm, bpm_confidence, key, is_minor, camelot, key_confidence, beatgrid_json, waveform_json, band_energy_json, loudness_lufs, loudness_true_peak, analyzed_at)
+            "INSERT OR REPLACE INTO analysis (track_id, bpm, bpm_confidence, key, key_is_minor, camelot, key_confidence, beatgrid_json, waveform_json, band_energy_json, loudness_lufs, loudness_true_peak, analyzed_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             params![
                 track_id, analysis.bpm, analysis.bpm_confidence, analysis.key,
