@@ -211,26 +211,28 @@ function buildPreviewPaths(
   }
   const hasBands = !!be && be.data.length > 0 && be.buckets > 0;
 
-  /** Closed sub-envelope over columns [a, b) — top edge over the max
-   * line, bottom edge back over the min line. Uses right edge of each
-   * column for max envelope and left edge for min envelope so paths
-   * touch adjacent runs without gaps. */
+  /** Closed sub-envelope over columns [a, b). Stairstep top & bottom edges
+   * so adjacent color runs tile edge-to-edge with no white notches: each
+   * column c occupies [c*w, (c+1)*w] with top y_max(c) and bottom y_min(c). */
   const subPath = (a: number, b: number): string => {
     const w = PREVIEW_H / PREVIEW_COLS;
+    const fx = (v: number) => v.toFixed(3);
+    const ty = (c: number) =>
+      fx(((1 - ((barMax[c] ?? 0) - lo) / span) * PREVIEW_H));
+    const by = (c: number) =>
+      fx(((1 - ((barMin[c] ?? 0) - lo) / span) * PREVIEW_H));
     let d = "";
-    // Max envelope: right edge of each column (c+1)*w
+    // Top edge, left → right (stairstep).
     for (let c = a; c < b; c++) {
-      const mx = ((barMax[c] ?? 0) - lo) / span;
-      const x = ((c + 1) * w).toFixed(3);
-      const y = ((1 - mx) * PREVIEW_H).toFixed(3);
-      d += c === a ? `M${x} ${y}` : `L${x} ${y}`;
+      d += c === a ? `M${fx(c * w)} ${ty(c)}` : `L${fx(c * w)} ${ty(c)}`;
+      d += `L${fx((c + 1) * w)} ${ty(c)}`;
     }
-    // Min envelope: left edge of each column c*w
+    // Right edge, down to the bottom of the last column.
+    d += `L${fx(b * w)} ${by(b - 1)}`;
+    // Bottom edge, right → left (stairstep back).
     for (let c = b - 1; c >= a; c--) {
-      const mn = ((barMin[c] ?? 0) - lo) / span;
-      const x = (c * w).toFixed(3);
-      const y = ((1 - mn) * PREVIEW_H).toFixed(3);
-      d += `L${x} ${y}`;
+      d += `L${fx((c + 1) * w)} ${by(c)}`;
+      d += `L${fx(c * w)} ${by(c)}`;
     }
     return d + "Z";
   };
