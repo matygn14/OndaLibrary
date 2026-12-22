@@ -136,6 +136,24 @@ export async function setKeepLibraryOrganized(enabled: boolean): Promise<void> {
   return invoke('set_keep_library_organized', { enabled });
 }
 
+export async function setLanguage(
+  language: string
+): Promise<void> {
+  return invoke('set_language', { language });
+}
+
+export async function setTextSize(
+  size: number
+): Promise<void> {
+  return invoke('set_text_size', { size });
+}
+
+export async function setLineHeight(
+  height: number
+): Promise<void> {
+  return invoke('set_line_height', { height });
+}
+
 // ===== Audio Device Commands =====
 
 export async function getAudioDevices(): Promise<AudioDevice[]> {

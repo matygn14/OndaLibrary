@@ -78,7 +78,9 @@ const isAudioPath = (p: string) =>
 // ===== Grid waveform preview (colored, Rekordbox-style) =====
 
 const PREVIEW_COLS = 120;
-const PREVIEW_H = 100; // viewBox height
+// Preview height scales with text size for UI scaling
+// Preview height scales with text size for UI scaling - viewBox matches the scaled height
+const PREVIEW_H = 100; // base height in CSS units, scaled by --ui-line-height
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const mix3 = (
@@ -281,25 +283,44 @@ function buildPreviewPaths(
   }
 
   if (mode === "rgb" && hasBands) {
-    // RGB mode per recordbox: exact rgb() function from rb_wave.rs
-    // Input: [_, _, low, mid, high] normalized energies (0-1)
-    // R = saturate(low - high) * 255
-    // G = saturate(mid * 1.5) * 255
-    // B = saturate(high - low) * 255
-    // Quantized to 4 steps per channel (64 per step) so runs stay cheap.
+    // RGB mode per recordbox: exact rgb() function from rb_wave.rs — the same
+    // math as the player. Global-peak normalization, low-blue correction
+    // (b < 64) and the green correction. Quantized to 4 steps per channel
+    // (64 per step) so consecutive equal colors stay in one path run.
     const STEPS = 4;
     const levelOf = (b: number) => {
       const lowE = colBands[b * 3] ?? 0;
       const midE = colBands[b * 3 + 1] ?? 0;
       const highE = colBands[b * 3 + 2] ?? 0;
-      const lo = lowE * 255;
-      const mid = midE * 255;
-      const hi = highE * 255;
-      const r = Math.max(0, lo - hi);
-      const g = Math.max(0, Math.min(255, mid * 1.5));
-      const b_ = Math.max(0, hi - lo);
-      const share = (v: number) => Math.min(STEPS - 1, Math.round((v / 255) * STEPS));
-      return share(r) * STEPS * STEPS + share(g) * STEPS + share(b_);
+      const max = Math.max(lowE, midE, highE);
+      if (max === 0) {
+        // recordbox: no energy → white (all channels maxed, one step each)
+        const w = STEPS - 1;
+        return w * STEPS * STEPS + w * STEPS + w;
+      }
+      const scale = 255.0 / max;
+      let r = lowE * scale;
+      let g = midE * scale;
+      const b_ = Math.min(highE * scale, 255.0);
+
+      // Low-blue correction (b < 64): pull r/g down proportionally.
+      if (b_ < 64.0) {
+        const prod = g * (1.0 / 765.0) * r;
+        const correction = (-b_ / 64.0) * prod + prod;
+        r -= correction;
+        g -= correction;
+      }
+      // Green correction.
+      const green = g + (g * (-0.3 / 128.0)) * Math.max(Math.min(r, b_), 128.0);
+
+      const stepOf = (v: number) => {
+        const clamped = Math.max(0, Math.min(255, v));
+        return Math.min(STEPS - 1, Math.round((clamped / 255.0) * STEPS));
+      };
+      const rS = stepOf(r);
+      const gS = stepOf(green);
+      const bS = stepOf(b_ * 1.3); // recordbox boosts blue by 1.3x before clamp
+      return rS * STEPS * STEPS + gS * STEPS + bS;
     };
     const colorOf = (lv: number) => {
       const b_ = lv % STEPS;
@@ -1233,9 +1254,10 @@ export default function Library({ onTrackSelect, onAnalysisStarted, onAnalysisFa
                           <span key="preview" className="library-cell library-cell-preview">
                             <svg
                               className="library-preview-svg"
-                              viewBox={`0 0 ${PREVIEW_H} ${PREVIEW_H}`}
+                              viewBox={`0 0 ${PREVIEW_COLS} ${PREVIEW_H}`}
                               preserveAspectRatio="none"
                               aria-hidden="true"
+                              style={{ width: '100%', height: '100%' }}
                             >
                               {paths.map((p, i) => (
                                 <path

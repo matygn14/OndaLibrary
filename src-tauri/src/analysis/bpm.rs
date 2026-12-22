@@ -38,7 +38,12 @@ pub struct BpmResult {
     pub confidence: f32,
     pub onsets: Vec<f64>,
     /// Per-beat tempo estimates for variable tempo tracks (Rekordbox Dynamic mode)
-    pub beat_tempos: Option<Vec<f32>>,
+    pub beat_tempos: Option<Vec<u16>>,
+}
+
+/// Helper to convert f32 BPM to centi-BPM (Rekordbox format: BPM * 100)
+fn to_centi_bpm(bpm: f32) -> u16 {
+    (bpm * 100.0).round() as u16
 }
 
 /// Detect BPM from audio file
@@ -282,7 +287,7 @@ fn estimate_tempo(
     min_bpm: f32,
     max_bpm: f32,
     variable_tempo: bool,
-) -> AppResult<(f32, f32, Option<Vec<f32>>)> {
+) -> AppResult<(f32, f32, Option<Vec<u16>>)> {
     if onsets.len() < 4 {
         return Ok((120.0, 0.1, None)); // Default with low confidence
     }
@@ -380,7 +385,7 @@ fn estimate_tempo(
 }
 
 /// Compute per-beat tempo estimates for variable tempo tracks (Rekordbox Dynamic mode)
-fn compute_beat_tempos(onsets: &[f64], global_bpm: f32, min_bpm: f32, max_bpm: f32) -> Vec<f32> {
+fn compute_beat_tempos(onsets: &[f64], global_bpm: f32, min_bpm: f32, max_bpm: f32) -> Vec<u16> {
     let mut beat_tempos = Vec::new();
     let beat_interval = 60.0 / global_bpm as f64;
 
@@ -422,7 +427,7 @@ fn compute_beat_tempos(onsets: &[f64], global_bpm: f32, min_bpm: f32, max_bpm: f
             global_bpm
         };
 
-        beat_tempos.push(local_bpm);
+        beat_tempos.push(to_centi_bpm(local_bpm));
         current_time += beat_interval;
     }
 

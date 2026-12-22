@@ -68,6 +68,7 @@ const MAIN_CATS: MainCat[] = [
     id: "visualizacion",
     label: "Visualización",
     subs: [
+      { id: "tipo-visualizacion", label: "Tipo de visualización" },
       { id: "pantalla", label: "Pantalla" },
       { id: "onda", label: "Onda" },
       { id: "color", label: "Color" },
@@ -190,7 +191,58 @@ export default function PreferencesDialog({
 
   const panel = (cfg: AppConfig): ReactNode => {
     switch (sub) {
-      case "pantalla":
+      case "tipo-visualizacion":
+      return (
+        <div className="prefs-section">
+          <Field
+            label="Idioma"
+            hint="Selecciona el idioma de la interfaz."
+          >
+            <Select
+              value={cfg.ui.language}
+              onChange={(lang) =>
+                update(
+                  () => s.setLanguage(lang),
+                  (c) => ({ ...c, ui: { ...c.ui, language: lang } })
+                )
+              }
+              options={[
+                { value: "es", label: "Español" },
+                // Agregar más idiomas según sea necesario
+              ]}
+            />
+          </Field>
+          <Slider
+            label="Tamaño del texto"
+            value={cfg.ui.text_size}
+            min={10}
+            max={20}
+            step={1}
+            display={`${cfg.ui.text_size} px`}
+            onCommit={(v) =>
+              update(
+                () => s.setTextSize(v),
+                (c) => ({ ...c, ui: { ...c.ui, text_size: v } })
+              )
+            }
+          />
+          <Slider
+            label="Espacio de línea"
+            value={cfg.ui.line_height}
+            min={1}
+            max={2}
+            step={0.1}
+            display={`${cfg.ui.line_height}×`}
+            onCommit={(v) =>
+              update(
+                () => s.setLineHeight(v),
+                (c) => ({ ...c, ui: { ...c.ui, line_height: v } })
+              )
+            }
+          />
+        </div>
+      );
+    case "pantalla":
         return (
           <div className="prefs-section">
             <Toggle

@@ -31,6 +31,9 @@ export interface UiSettings {
   show_beat_markers: boolean;
   waveform_zoom: number; // 1..16 px per beat
   waveform_color: 'blue' | 'rgb' | '3band';
+  language: string; // e.g. "es", "en"
+  text_size: number; // in pixels
+  line_height: number; // multiplier (1, 1.5, 2)
 }
 
 export interface HotkeySettings {

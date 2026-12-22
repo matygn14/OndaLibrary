@@ -386,6 +386,37 @@ pub fn set_keep_library_organized(
     })
 }
 
+/// Set the UI language (e.g. "es", "en", "fr")
+#[tauri::command]
+pub fn set_language(
+    language: String,
+    config: State<'_, std::sync::Mutex<AppConfig>>,
+) -> AppResult<()> {
+    let normalized = language.trim().to_ascii_lowercase();
+    update_config(&config, |cfg| {
+        cfg.ui.language = normalized;
+    })
+}
+
+/// Set the UI text size in pixels
+#[tauri::command]
+pub fn set_text_size(size: u16, config: State<'_, std::sync::Mutex<AppConfig>>) -> AppResult<()> {
+    update_config(&config, |cfg| {
+        cfg.ui.text_size = size;
+    })
+}
+
+/// Set the UI line height multiplier
+#[tauri::command]
+pub fn set_line_height(
+    height: f32,
+    config: State<'_, std::sync::Mutex<AppConfig>>,
+) -> AppResult<()> {
+    update_config(&config, |cfg| {
+        cfg.ui.line_height = height;
+    })
+}
+
 /// Open a native directory dialog to select the folder where the masterdb will be created.
 /// Returns the selected folder path (without saving it to config).
 #[tauri::command]

@@ -4,6 +4,7 @@ import Player from "./components/Player";
 import Library from "./components/Library";
 import PreferencesDialog from "./components/PreferencesDialog";
 import { listTracks, importTrack, importFolder, pickImportFolder, pickImportTrack, importRekordboxXml } from "./api/library";
+import { getSettings } from "./api/settings";
 import { analyzeBatch, onAnalysisProgress } from "./api/analysis";
 import type { AnalysisProgress } from "./types/analysis";
 import type { TrackWithAnalysis } from "./types/track";
@@ -40,8 +41,23 @@ function App() {
         console.error("No se pudo suscribir a los eventos de análisis:", err);
         setMenuMsg("No se habilitó la barra de progreso de análisis");
       });
+
+    // Listen for settings updates to apply UI scaling dynamically
+    const handleSettingsUpdated = async () => {
+      try {
+        const cfg = await getSettings();
+        const root = document.documentElement;
+        root.style.setProperty('--ui-text-size', `${cfg.ui.text_size}px`);
+        root.style.setProperty('--ui-line-height', String(cfg.ui.line_height));
+      } catch (e) {
+        console.error("Failed to load settings for UI scaling:", e);
+      }
+    };
+
+    window.addEventListener("onda:settings-updated", handleSettingsUpdated);
     return () => {
       unlistenRef.current?.();
+      window.removeEventListener("onda:settings-updated", handleSettingsUpdated);
     };
   }, []);
 

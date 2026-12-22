@@ -285,25 +285,47 @@ function drawWaveformCanvas(
       ctx.fillRect(cx, yMin, 1, h);
     }
   } else if (color === "rgb" && hasBands) {
-    // RGB mode per recordbox: exact rgb() function from rb_wave.rs
-    // Input: [_, _, low, mid, high] normalized energies (0-1)
-    // R = saturate(low - high) * 255
-    // G = saturate(mid * 1.5) * 255
-    // B = saturate(high - low) * 255
+    // RGB mode per recordbox: exact rgb() function from rb_wave.rs (line 578)
+    // Input: [_, _, lo, mid, hi] where lo=bass/low, mid, hi=treble/high
+    // 1. Normalize by max of all three bands
+    // 2. Apply corrections for low blue and green balance
     for (let x = 0; x < width; x++) {
       const [cx, yMin, h] = colRect(x);
       const tc = tAtX(x + 0.5);
-      const lowE = bandAt(0, tc);
-      const midE = bandAt(1, tc);
-      const highE = bandAt(2, tc);
-      // Scale to 0-255 and apply recordbox corrections
-      const lo = lowE * 255;
-      const mid = midE * 255;
-      const hi = highE * 255;
-      const r = Math.round(Math.max(0, lo - hi));
-      const g = Math.round(Math.max(0, Math.min(255, mid * 1.5)));
-      const b = Math.round(Math.max(0, hi - lo));
-      ctx.fillStyle = `rgb(${r},${g},${b})`;
+      const lo = bandAt(0, tc);   // low = bass
+      const mid = bandAt(1, tc);  // mid
+      const hi = bandAt(2, tc);   // high = treble
+
+      // Normalize by global peak across all three bands (match recordbox)
+      const max = Math.max(lo, mid, hi);
+      if (max === 0) {
+        ctx.fillStyle = "rgb(255,255,255)";
+        ctx.fillRect(cx, yMin, 1, h);
+        continue;
+      }
+
+      const scale = 255.0 / max;
+      let r = lo * scale;
+      let g = mid * scale;
+      const b0 = hi * scale;
+      const b = Math.min(b0, 255.0);
+
+      // Correction for low blue values (b < 64)
+      if (b < 64.0) {
+        const prod = g * (1.0 / 765.0) * r;
+        const correction = (-b / 64.0) * prod + prod;
+        r -= correction;
+        g -= correction;
+      }
+
+      // Green correction
+      const green = g + (g * (-0.3 / 128.0)) * Math.max(Math.min(r, b), 128.0);
+
+      const r8 = Math.round(Math.max(0, Math.min(255, r)));
+      const g8 = Math.round(Math.max(0, Math.min(255, green)));
+      const b8 = Math.round(Math.max(0, Math.min(255, b * 1.3)));
+
+      ctx.fillStyle = `rgb(${r8},${g8},${b8})`;
       ctx.fillRect(cx, yMin, 1, h);
     }
   } else if (color === "3band" && hasBands) {

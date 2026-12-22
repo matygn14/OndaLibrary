@@ -120,6 +120,9 @@ pub fn run() {
             commands::settings::pick_import_track,
             commands::settings::set_copy_to_library,
             commands::settings::set_keep_library_organized,
+            commands::settings::set_language,
+            commands::settings::set_text_size,
+            commands::settings::set_line_height,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

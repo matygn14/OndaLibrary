@@ -76,6 +76,15 @@ pub struct UiConfig {
     /// Waveform color mode: "blue", "rgb" or "3band"
     #[serde(default = "default_waveform_color")]
     pub waveform_color: String,
+    /// Interface language (e.g. "es", "en", "fr")
+    #[serde(default = "default_ui_language")]
+    pub language: String,
+    /// Text size in pixels for UI elements
+    #[serde(default = "default_ui_text_size")]
+    pub text_size: u16,
+    /// Line height multiplier for UI elements
+    #[serde(default = "default_ui_line_height")]
+    pub line_height: f32,
 }
 
 fn default_show_beat_markers() -> bool {
@@ -90,12 +99,27 @@ fn default_waveform_color() -> String {
     "blue".into()
 }
 
+fn default_ui_language() -> String {
+    "es".into()
+}
+
+fn default_ui_text_size() -> u16 {
+    14
+}
+
+fn default_ui_line_height() -> f32 {
+    1.5
+}
+
 impl Default for UiConfig {
     fn default() -> Self {
         Self {
             show_beat_markers: default_show_beat_markers(),
             waveform_zoom: default_waveform_zoom(),
             waveform_color: default_waveform_color(),
+            language: default_ui_language(),
+            text_size: default_ui_text_size(),
+            line_height: default_ui_line_height(),
         }
     }
 }
