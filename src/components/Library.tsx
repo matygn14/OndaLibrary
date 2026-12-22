@@ -327,14 +327,13 @@ function buildPreviewPaths(
         if (lv !== runLevel) {
           if (runLevel > 0) {
             const h = Math.max(0.5, (runLevel / (LEVELS - 1)) * 0.5 * PREVIEW_H);
-            // Column positions in pixels
+            // Column positions in pixels — full-width, no inset, so adjacent
+            // runs of the same band tile edge-to-edge with no white notches.
             const cx0 = runStart * w;
             const cx1 = b * w;
-            const cx0_15 = cx0 + w * 0.15;
-            const cx1_15 = cx1 - w * 0.15;
             const cy = PREVIEW_H / 2;
             out.push({
-              d: `M${cx0_15} ${(cy - h)}L${cx1_15} ${(cy - h)}L${cx1_15} ${(cy + h)}L${cx0_15} ${(cy + h)}Z`,
+              d: `M${cx0} ${(cy - h)}L${cx1} ${(cy - h)}L${cx1} ${(cy + h)}L${cx0} ${(cy + h)}Z`,
               fill: color,
             });
           }
