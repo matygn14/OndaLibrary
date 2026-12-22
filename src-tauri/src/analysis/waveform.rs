@@ -141,14 +141,16 @@ pub fn generate_waveform(
 #[derive(Debug, Clone, Copy)]
 pub struct WaveformConfig {
     /// Number of buckets for the waveform (resolution)
-    /// Higher resolution (~8000) keeps the zoomed waveform detailed instead of
-    /// blocky; on a 4-minute track that is ~33 samples/second.
+    /// ~16000 gives high-definition envelopes for deep zoom (≈67
+    /// samples/s on a 4-minute track, Rekordbox-like density); the
+    /// renderer interpolates between buckets when more detail is shown
+    /// than the data carries.
     pub buckets: usize,
 }
 
 impl Default for WaveformConfig {
     fn default() -> Self {
-        Self { buckets: 8000 }
+        Self { buckets: 16000 }
     }
 }
 

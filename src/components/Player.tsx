@@ -185,46 +185,70 @@ function drawWaveformCanvas(
       ? positionSecs - zoomSecs / 2 + (x / width) * zoomSecs
       : (x / width) * duration_secs;
 
-  // Average band energy over the buckets the pixel column covers, in either
-  // the full-track mapping or the zoomed window mapping.
-  const bandFor = (x: number, band: number): number => {
-    if (!hasBands || be == null) return 0;
-    let t0: number;
-    let t1: number;
-    if (zoom) {
-      t0 = tAtX(x);
-      t1 = tAtX(x + 1);
-    } else {
-      const from = Math.floor((x / width) * be.buckets);
-      t0 = (from / be.buckets) * be.duration_secs;
-      t1 = (Math.min(be.buckets, from + 1) / be.buckets) * be.duration_secs;
-    }
-    const b0 = Math.max(0, Math.floor((t0 / be.duration_secs) * be.buckets));
-    const b1 = Math.min(be.buckets, Math.ceil((t1 / be.duration_secs) * be.buckets));
-    if (b1 <= b0) return 0;
-    let sum = 0;
-    for (let i = b0; i < b1; i++) sum += be.data[i * 3 + band] ?? 0;
-    return sum / (b1 - b0);
+  // Sample the envelope (min/max) and band energies at each pixel's
+  // fractional bucket position. Interpolating between adjacent buckets —
+  // instead of stepping per bucket — removes the hard-edged plateaus that
+  // made the zoom look blocky, and keeps the curve smooth at higher
+  // densities, giving us headroom for even more zoom later.
+  const fracBucket = (t: number): number =>
+    Math.max(0, Math.min(buckets - 1, (t / duration_secs) * buckets));
+  const minAt = (f: number): number => {
+    const i = Math.floor(f);
+    const frac = f - i;
+    const j = Math.min(buckets - 1, i + 1);
+    const a = data[i * 2] ?? 0;
+    const b = data[j * 2] ?? 0;
+    return a + (b - a) * frac;
+  };
+  const maxAt = (f: number): number => {
+    const i = Math.floor(f);
+    const frac = f - i;
+    const j = Math.min(buckets - 1, i + 1);
+    const a = data[i * 2 + 1] ?? 0;
+    const b = data[j * 2 + 1] ?? 0;
+    return a + (b - a) * frac;
+  };
+  const bandAt = (band: number, t: number): number => {
+    if (!hasBands || be == null || be.buckets === 0) return 0;
+    const f = Math.max(0, Math.min(be.buckets - 1, (t / be.duration_secs) * be.buckets));
+    const i = Math.floor(f);
+    const frac = f - i;
+    const j = Math.min(be.buckets - 1, i + 1);
+    const a = be.data[i * 3 + band] ?? 0;
+    const b = be.data[j * 3 + band] ?? 0;
+    return a + (b - a) * frac;
   };
 
-  // Aggregate per-column min/max of the envelope for the visible mapping.
+  // Per-pixel envelope. Two regimes:
+  // - Overview (several buckets per pixel): keep the true min/max extremes
+  //   so the thin full-track strip doesn't lose its peaks.
+  // - Deep zoom (fewer than 2 buckets per pixel): sample the interpolated
+  //   envelope at the pixel center — stepping per bucket here is what made
+  //   the zoom look like hard rectangular blocks. Interpolation stays
+  //   smooth at any zoom density, giving headroom for deeper zoom later.
   const colMins: number[] = new Array(width).fill(0);
   const colMaxs: number[] = new Array(width).fill(0);
+  const secPerPixel = zoom ? zoomSecs / width : duration_secs / width;
+  const bucketsPerPixel = (secPerPixel / duration_secs) * buckets;
   for (let x = 0; x < width; x++) {
-    const t0 = tAtX(x);
-    const t1 = tAtX(x + 1);
-    const from = Math.max(0, Math.floor((t0 / duration_secs) * buckets));
-    const to = Math.min(buckets, Math.ceil((t1 / duration_secs) * buckets));
-    let colMin = 0;
-    let colMax = 0;
-    for (let i = from; i < to; i++) {
-      const mn = data[i * 2] ?? 0;
-      const mx = data[i * 2 + 1] ?? 0;
-      if (mn < colMin) colMin = mn;
-      if (mx > colMax) colMax = mx;
+    const f0 = fracBucket(tAtX(x + 0.5));
+    if (bucketsPerPixel < 2) {
+      colMins[x] = minAt(f0);
+      colMaxs[x] = maxAt(f0);
+    } else {
+      const from = Math.floor(f0);
+      const to = Math.min(buckets, from + Math.max(1, Math.ceil(bucketsPerPixel)));
+      let colMin = 0;
+      let colMax = 0;
+      for (let i = from; i < to; i++) {
+        const mn = data[i * 2] ?? 0;
+        const mx = data[i * 2 + 1] ?? 0;
+        if (mn < colMin) colMin = mn;
+        if (mx > colMax) colMax = mx;
+      }
+      colMins[x] = colMin;
+      colMaxs[x] = colMax;
     }
-    colMins[x] = colMin;
-    colMaxs[x] = colMax;
   }
 
   const colRect = (x: number): [number, number, number] => {
@@ -235,7 +259,7 @@ function drawWaveformCanvas(
 
   if (color === "blue" && hasBands) {
     const bright = new Array<number>(width).fill(0);
-    for (let x = 0; x < width; x++) bright[x] = bandFor(x, 2);
+    for (let x = 0; x < width; x++) bright[x] = bandAt(2, tAtX(x + 0.5));
     const sorted = [...bright].sort((a, b) => a - b);
     const pLo = sorted[Math.floor((sorted.length - 1) * 0.02)] ?? 0;
     const pHi = sorted[Math.floor((sorted.length - 1) * 0.99)] ?? 0;
@@ -251,9 +275,10 @@ function drawWaveformCanvas(
   } else if (color === "rgb" && hasBands) {
     for (let x = 0; x < width; x++) {
       const [cx, yMin, h] = colRect(x);
-      const lowE = bandFor(x, 0);
-      const midE = bandFor(x, 1);
-      const highE = bandFor(x, 2);
+      const tc = tAtX(x + 0.5);
+      const lowE = bandAt(0, tc);
+      const midE = bandAt(1, tc);
+      const highE = bandAt(2, tc);
       const total = lowE + midE + highE;
       const share = (v: number) => (total > 0 ? (v / total) * 255 : 0);
       const r = Math.round(share(lowE));
@@ -271,7 +296,7 @@ function drawWaveformCanvas(
     for (const [band, colorMode] of bands) {
       ctx.fillStyle = colorMode;
       for (let x = 0; x < width; x++) {
-        const e = bandFor(x, band);
+        const e = bandAt(band, tAtX(x + 0.5));
         if (e < 0.01) continue;
         const h = Math.max(1, e * maxAmplitude * 0.5);
         ctx.fillRect(x, centerY - h, 1, h * 2);

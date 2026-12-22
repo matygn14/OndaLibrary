@@ -187,7 +187,7 @@ function buildPreviewPaths(
   const span = hi - lo || 1;
 
   // Per-column band energies, averaged over the source buckets a column
-  // spans (same mapping as the player's bandFor).
+  // spans (same decimation as the envelope above).
   const colBands = new Array<number>(PREVIEW_COLS * 3).fill(0);
   const counts = new Array<number>(PREVIEW_COLS).fill(0);
   if (be && be.data.length > 0 && be.buckets > 0) {
