@@ -188,8 +188,8 @@ body {
 
 /* ---- Player (fixed height) ---- */
 .player {
-  height: 420px;
-  flex: 0 0 420px;
+  height: 380px;
+  flex: 0 0 380px;
   background: var(--bg-2);
   border-bottom: 1px solid var(--border);
   padding: 14px 18px;
@@ -214,16 +214,16 @@ body {
   overflow: hidden;
 }
 
-/* Full-width track waveform (taller, carries beat markers + progress). */
+/* Full-width track waveform: thin overview strip (Rekordbox-style). */
 .player-waveform-full {
-  flex: 0 0 96px;
-  min-height: 96px;
+  flex: 0 0 40px;
+  min-height: 40px;
 }
 
-/* Zoomed, centered-playhead waveform. */
+/* Zoomed, centered-playhead waveform — the prominent, taller view. */
 .player-waveform-zoom {
-  flex: 0 0 72px;
-  min-height: 72px;
+  flex: 0 0 96px;
+  min-height: 96px;
 }
 
 .player-waveform:empty::before {
