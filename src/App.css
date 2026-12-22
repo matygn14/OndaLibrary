@@ -186,10 +186,10 @@ body {
   min-height: 0;
 }
 
-/* ---- Player (fixed height) ---- */
+/* ---- Player (fixed height, tight around content) ---- */
 .player {
-  height: 380px;
-  flex: 0 0 380px;
+  height: 322px;
+  flex: 0 0 322px;
   background: var(--bg-2);
   border-bottom: 1px solid var(--border);
   padding: 14px 18px;
