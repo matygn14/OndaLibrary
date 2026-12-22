@@ -186,16 +186,16 @@ body {
   min-height: 0;
 }
 
-/* ---- Player (fixed ~300px height) ---- */
+/* ---- Player (fixed height) ---- */
 .player {
-  height: 300px;
-  flex: 0 0 300px;
+  height: 420px;
+  flex: 0 0 420px;
   background: var(--bg-2);
   border-bottom: 1px solid var(--border);
   padding: 14px 18px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 /* ---- Waveform canvas ---- */
@@ -206,15 +206,24 @@ body {
   background: transparent;
 }
 
-/* ---- Player waveform container ---- */
+/* ---- Player waveform container (shared base) ---- */
 .player-waveform {
-  flex: 1 1 auto;
-  min-height: 0;
   background: var(--bg-3);
   border-radius: 8px;
   position: relative;
   overflow: hidden;
-  min-height: 140px;
+}
+
+/* Full-width track waveform (taller, carries beat markers + progress). */
+.player-waveform-full {
+  flex: 0 0 96px;
+  min-height: 96px;
+}
+
+/* Zoomed, centered-playhead waveform. */
+.player-waveform-zoom {
+  flex: 0 0 72px;
+  min-height: 72px;
 }
 
 .player-waveform:empty::before {
@@ -225,6 +234,19 @@ body {
   justify-content: center;
   height: 100%;
   font-size: 14px;
+}
+
+/* Centered playhead marker for the zoomed waveform. The canvas content
+   scrolls; this overlay stays pinned at the horizontal center. */
+.player-zoom-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  margin-left: -1px;
+  background: #ff4444;
+  pointer-events: none;
 }
 
 .player-info {
@@ -257,24 +279,81 @@ body {
 .player-meta {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .player-title {
   font-size: 20px;
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .player-artist {
   color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.player-waveform {
-  flex: 1 1 auto;
-  min-height: 0;
-  background: var(--bg-3);
-  border-radius: 8px;
-  position: relative;
-  overflow: hidden;
+/* BPM + key, pushed to the far right of the info row (Rekordbox style). */
+.player-info-values {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
+.player-bpm-value,
+.player-key-value {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+}
+
+.player-info-label {
+  color: var(--text-dim);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.player-info-num {
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+/* Key shows Camelot code with the standard note in parentheses. */
+.player-info-key-alt {
+  color: var(--text-dim);
+  font-weight: 400;
+  font-size: 13px;
+}
+
+/* ---- Counters: elapsed (forward) + remaining (negative countdown) ---- */
+.player-counters {
+  display: flex;
+  align-items: baseline;
+  gap: 20px;
+}
+
+.player-counter {
+  font-variant-numeric: tabular-nums;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text);
+  min-width: 96px;
+}
+
+.player-counter-remaining {
+  color: var(--text-dim);
 }
 
 .player-progress {
@@ -350,12 +429,6 @@ body {
 }
 
 /* ---- Player controls layout ---- */
-.player-controls {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
 .player-controls-left {
   display: flex;
   align-items: center;
@@ -435,38 +508,6 @@ body {
 .player-menu-item.selected {
   background: var(--accent);
   color: var(--bg);
-}
-
-.player-bpm,
-.player-key {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-}
-
-.player-key {
-  margin-left: 0;
-}
-
-.player-bpm label,
-.player-key label {
-  color: var(--text-dim);
-  font-size: 12px;
-}
-
-.player-bpm input,
-.player-key input {
-  background: var(--bg-3);
-  border: 1px solid var(--border);
-  color: var(--text);
-  border-radius: 6px;
-  padding: 5px 8px;
-  width: 64px;
-}
-
-.player-key input {
-  width: 44px;
 }
 
 /* ---- Library (fills remaining space) ---- */

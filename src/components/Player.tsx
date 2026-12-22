@@ -9,6 +9,87 @@ const fmt = (ms: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
+/** Elapsed time ticking forward, with one-decimal seconds: "03:12.4". */
+const fmtTenths = (ms: number): string => {
+  const total = Math.max(0, ms) / 1000;
+  const m = Math.floor(total / 60);
+  const sec = total - m * 60;
+  const whole = Math.floor(sec);
+  const tenth = Math.floor((sec - whole) * 10);
+  return `${m}:${String(whole).padStart(2, "0")}.${tenth}`;
+};
+
+/** Remaining time as a negative countdown: "-05:20.0". Zero-padded floor. */
+const fmtRemaining = (ms: number): string => {
+  if (ms <= 0) return "0:00.0";
+  return `-${fmtTenths(ms)}`;
+};
+
+/** BPM shown Rekordbox-style, always with two decimals: "138.00". */
+const fmtBpm = (bpm: number | null | undefined): string =>
+  bpm != null && Number.isFinite(bpm) ? bpm.toFixed(2) : "--";
+
+/**
+ * Key display in both notations. `key` may arrive as a plain note name
+ * ("A", "C#") or already as a Camelot code ("8A"). We normalise to both:
+ *  - `camelot`: Camelot-wheel code (e.g. "8A" = A minor).
+ *  - `standard`: note + mode (e.g. "Am").
+ * Mode is inferred from the input when it is present (a "m"/"A" letter or a
+ * Camelot letter); otherwise the note alone is shown.
+ */
+const KEY_TO_STANDARD: Record<string, [string, boolean]> = {
+  // major
+  "1B": ["B", false], "2B": ["F#", false], "3B": ["C#", false], "4B": ["G#", false],
+  "5B": ["D#", false], "6B": ["A#", false], "7B": ["F", false], "8B": ["C", false],
+  "9B": ["G", false], "10B": ["D", false], "11B": ["A", false], "12B": ["E", false],
+  // minor
+  "1A": ["G#", true], "2A": ["D#", true], "3A": ["A#", true], "4A": ["F", true],
+  "5A": ["C", true], "6A": ["G", true], "7A": ["D", true], "8A": ["A", true],
+  "9A": ["E", true], "10A": ["B", true], "11A": ["F#", true], "12A": ["C#", true],
+};
+
+const STANDARD_TO_KEY: Record<string, [string, boolean]> = {
+  "C": ["8B", false], "C#": ["3B", false], "D": ["10B", false], "D#": ["5B", false],
+  "E": ["12B", false], "F": ["7B", false], "F#": ["2B", false], "G": ["9B", false],
+  "G#": ["4B", false], "A": ["11B", false], "A#": ["6B", false], "B": ["1B", false],
+  "Cm": ["5A", true], "C#m": ["12A", true], "Dm": ["7A", true], "D#m": ["2A", true],
+  "Em": ["9A", true], "Fm": ["4A", true], "F#m": ["11A", true], "Gm": ["6A", true],
+  "G#m": ["1A", true], "Am": ["8A", true], "A#m": ["3A", true], "Bm": ["10A", true],
+};
+
+function normalizeKey(key: string | null | undefined): { camelot: string; standard: string } {
+  if (!key) return { camelot: "—", standard: "—" };
+  const k = key.trim();
+  // Already a Camelot code (e.g. "8A").
+  const code = /^(\d+)([AB])$/i.exec(k);
+  if (code) {
+    const cnum = code[1];
+    const letter = code[2].toUpperCase();
+    const camelot = `${cnum}${letter}`;
+    const std = KEY_TO_STANDARD[camelot];
+    if (std) {
+      const [note, minor] = std;
+      return { camelot, standard: minor ? `${note}m` : note };
+    }
+    return { camelot, standard: camelot };
+  }
+  // Note name, possibly with a minor-mode suffix ("A", "C#", "Gm").
+  const noteMatch = /^(C#|G#|A#|D#|F#|C|D|E|F|G|A|B)\s*(m?)$/i.exec(k);
+  if (noteMatch) {
+    const note = noteMatch[1];
+    const minor = noteMatch[2] != null && noteMatch[2] !== "";
+    const keyName = minor ? `${note}m` : note;
+    const entry = STANDARD_TO_KEY[keyName];
+    if (entry) {
+      const [camelot] = entry;
+      return { camelot, standard: keyName };
+    }
+    return { camelot: "—", standard: keyName };
+  }
+  // Unrecognised token: show as-is, no Camelot.
+  return { camelot: "—", standard: k };
+}
+
 type WaveformColor = "blue" | "rgb" | "3band";
 
 /** Linearly interpolate two rgb triplets, returns an "rgb(r,g,b)" string. */
@@ -30,6 +111,153 @@ const BAND_COLORS = {
   mid: "rgb(245,158,11)",
   high: "rgb(255,255,255)",
 };
+
+/**
+ * Draw one waveform canvas in the selected color mode. Shared by the
+ * full-width track canvas and the zoomed centered-playhead canvas so both
+ * render identically, the only difference being the time→pixel mapping.
+ *
+ * `zoomSecs` (>0) switches the mapping from "the whole track spans the
+ * canvas width" to "a fixed-width window of `zoomSecs` centered on
+ * `positionSecs` spans the canvas width" — i.e. the content scrolls left
+ * as playback advances while the playhead marker stays pinned to the
+ * horizontal center. Pass `0`/`null` for the full-width canvas.
+ */
+function drawWaveformCanvas(
+  canvas: HTMLCanvasElement,
+  wf: WaveformData,
+  be: BandEnergies | null,
+  color: WaveformColor,
+  zoomSecs = 0,
+  positionSecs = 0
+) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+  const width = Math.max(1, Math.round(rect.width));
+  const height = Math.max(1, Math.round(rect.height));
+  canvas.width = width * dpr;
+  canvas.height = height * dpr;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, width, height);
+
+  const { data, buckets, duration_secs } = wf;
+  if (buckets === 0 || data.length === 0) return;
+
+  const centerY = height / 2;
+  const maxAmplitude = height / 2 - 2; // leave 2px margin
+
+  const hasBands = be != null && be.buckets > 0 && be.data.length === be.buckets * 3;
+  const zoom = zoomSecs > 0 && duration_secs > 0;
+
+  const tAtX = (x: number): number =>
+    zoom
+      ? positionSecs - zoomSecs / 2 + (x / width) * zoomSecs
+      : (x / width) * duration_secs;
+
+  // Average band energy over the buckets the pixel column covers, in either
+  // the full-track mapping or the zoomed window mapping.
+  const bandFor = (x: number, band: number): number => {
+    if (!hasBands || be == null) return 0;
+    let t0: number;
+    let t1: number;
+    if (zoom) {
+      t0 = tAtX(x);
+      t1 = tAtX(x + 1);
+    } else {
+      const from = Math.floor((x / width) * be.buckets);
+      t0 = (from / be.buckets) * be.duration_secs;
+      t1 = (Math.min(be.buckets, from + 1) / be.buckets) * be.duration_secs;
+    }
+    const b0 = Math.max(0, Math.floor((t0 / be.duration_secs) * be.buckets));
+    const b1 = Math.min(be.buckets, Math.ceil((t1 / be.duration_secs) * be.buckets));
+    if (b1 <= b0) return 0;
+    let sum = 0;
+    for (let i = b0; i < b1; i++) sum += be.data[i * 3 + band] ?? 0;
+    return sum / (b1 - b0);
+  };
+
+  // Aggregate per-column min/max of the envelope for the visible mapping.
+  const colMins: number[] = new Array(width).fill(0);
+  const colMaxs: number[] = new Array(width).fill(0);
+  for (let x = 0; x < width; x++) {
+    const t0 = tAtX(x);
+    const t1 = tAtX(x + 1);
+    const from = Math.max(0, Math.floor((t0 / duration_secs) * buckets));
+    const to = Math.min(buckets, Math.ceil((t1 / duration_secs) * buckets));
+    let colMin = 0;
+    let colMax = 0;
+    for (let i = from; i < to; i++) {
+      const mn = data[i * 2] ?? 0;
+      const mx = data[i * 2 + 1] ?? 0;
+      if (mn < colMin) colMin = mn;
+      if (mx > colMax) colMax = mx;
+    }
+    colMins[x] = colMin;
+    colMaxs[x] = colMax;
+  }
+
+  const colRect = (x: number): [number, number, number] => {
+    const yMin = centerY - (colMaxs[x] ?? 0) * maxAmplitude;
+    const yMax = centerY - (colMins[x] ?? 0) * maxAmplitude;
+    return [x, yMin, Math.max(1, yMax - yMin)];
+  };
+
+  if (color === "blue" && hasBands) {
+    const bright = new Array<number>(width).fill(0);
+    for (let x = 0; x < width; x++) bright[x] = bandFor(x, 2);
+    const sorted = [...bright].sort((a, b) => a - b);
+    const pLo = sorted[Math.floor((sorted.length - 1) * 0.02)] ?? 0;
+    const pHi = sorted[Math.floor((sorted.length - 1) * 0.99)] ?? 0;
+    const span = Math.max(pHi - pLo, 1e-6);
+    for (let x = 0; x < width; x++) {
+      const [cx, yMin, h] = colRect(x);
+      let t = ((bright[x] ?? 0) - pLo) / span;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      t = Math.pow(t, 0.7);
+      ctx.fillStyle = lerpColor([135, 206, 235], [245, 250, 255], t);
+      ctx.fillRect(cx, yMin, 1, h);
+    }
+  } else if (color === "rgb" && hasBands) {
+    for (let x = 0; x < width; x++) {
+      const [cx, yMin, h] = colRect(x);
+      const lowE = bandFor(x, 0);
+      const midE = bandFor(x, 1);
+      const highE = bandFor(x, 2);
+      const total = lowE + midE + highE;
+      const share = (v: number) => (total > 0 ? (v / total) * 255 : 0);
+      const r = Math.round(share(lowE));
+      const g = Math.round(share(midE));
+      const b = Math.round(share(highE));
+      ctx.fillStyle = `rgb(${r},${g},${b})`;
+      ctx.fillRect(cx, yMin, 1, h);
+    }
+  } else if (color === "3band" && hasBands) {
+    const bands: Array<[number, string]> = [
+      [0, BAND_COLORS.low],
+      [1, BAND_COLORS.mid],
+      [2, BAND_COLORS.high],
+    ];
+    for (const [band, colorMode] of bands) {
+      ctx.fillStyle = colorMode;
+      for (let x = 0; x < width; x++) {
+        const e = bandFor(x, band);
+        if (e < 0.01) continue;
+        const h = Math.max(1, e * maxAmplitude * 0.5);
+        ctx.fillRect(x, centerY - h, 1, h * 2);
+      }
+    }
+  } else {
+    ctx.fillStyle = "#4a9eff";
+    for (let x = 0; x < width; x++) {
+      const [cx, yMin, h] = colRect(x);
+      ctx.fillRect(cx, yMin, 1, h);
+    }
+  }
+}
 
 type MenuOption = "grid" | "cue" | "transporte";
 
@@ -73,7 +301,11 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
   const [loading, setLoading] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const waveformCanvasRef = useRef<HTMLCanvasElement>(null);
+  const zoomWaveformCanvasRef = useRef<HTMLCanvasElement>(null);
   const waveformRef = useRef<HTMLDivElement>(null);
+  const zoomWaveformRef = useRef<HTMLDivElement>(null);
+  // Seconds of track shown across the full width of the zoomed canvas.
+  const ZOOM_WINDOW_SECS = 20;
 
   // Load track data when trackId or trackData changes
   const loadTrack = useCallback(async (id?: number, trackData?: TrackWithAnalysis) => {
@@ -307,159 +539,36 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // Draw waveform on canvas
+  // Draw the full-width track waveform. Re-draws on color/data changes and
+  // on resize (DPR-aware sizing needs the live canvas width).
   useEffect(() => {
     const canvas = waveformCanvasRef.current;
-    const wf = waveform;
-    if (!canvas || !wf || wf.buckets === 0 || wf.data.length === 0) return;
+    if (!canvas || !waveform || waveform.buckets === 0 || waveform.data.length === 0) return;
 
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const redraw = () =>
+      drawWaveformCanvas(canvas, waveform, bandEnergies, waveformColor);
+    redraw();
 
-    // Set canvas size (account for device pixel ratio)
-    const dpr = window.devicePixelRatio || 1;
-    const rect = canvas.getBoundingClientRect();
-    canvas.width = rect.width * dpr;
-    canvas.height = rect.height * dpr;
-    ctx.scale(dpr, dpr);
+    const ro = new ResizeObserver(redraw);
+    ro.observe(canvas);
+    return () => ro.disconnect();
+  }, [waveform, bandEnergies, waveformColor]);
 
-    // Clear canvas
-    ctx.clearRect(0, 0, rect.width, rect.height);
+  // Draw the zoomed waveform: a fixed 20s window centered on the playhead,
+  // so the marker stays at the horizontal center while the track scrolls
+  // left as playback advances.
+  useEffect(() => {
+    const canvas = zoomWaveformCanvasRef.current;
+    if (!canvas || !waveform || waveform.buckets === 0 || waveform.data.length === 0) return;
 
-    const { data, buckets, duration_secs } = wf;
-    if (buckets === 0 || data.length === 0) return;
+    const posSec = Math.max(0, positionMs) / 1000;
+    const redraw = () =>
+      drawWaveformCanvas(canvas, waveform, bandEnergies, waveformColor, ZOOM_WINDOW_SECS, posSec);
+    redraw();
 
-    const width = rect.width;
-    const height = rect.height;
-    const centerY = height / 2;
-    const maxAmplitude = height / 2 - 2; // leave 2px margin
-
-    // Draw the waveform in the selected color mode. With 2000+ buckets,
-    // one column per bucket overflows the canvas, so each pixel column
-    // covers the bucket range that falls within it.
-    const be = bandEnergies;
-    const hasBands =
-      be != null && be.buckets > 0 && be.data.length === be.buckets * 3;
-
-    // Aggregate per-column min/max of the full envelope
-    const colMins: number[] = new Array(width).fill(0);
-    const colMaxs: number[] = new Array(width).fill(0);
-    for (let x = 0; x < width; x++) {
-      const from = Math.floor((x / width) * buckets);
-      const to = Math.min(buckets, from + 1);
-      let colMin = 0;
-      let colMax = 0;
-      for (let i = from; i < to; i++) {
-        const mn = data[i * 2] ?? 0;
-        const mx = data[i * 2 + 1] ?? 0;
-        if (mn < colMin) colMin = mn;
-        if (mx > colMax) colMax = mx;
-      }
-      colMins[x] = colMin;
-      colMaxs[x] = colMax;
-    }
-
-    // Average band energy over the buckets a pixel column covers
-    const bandFor = (x: number, band: number): number => {
-      if (!hasBands || be == null) return 0;
-      const from = Math.floor((x / width) * be.buckets);
-      const to = Math.min(be.buckets, from + 1);
-      if (from >= be.buckets) return 0;
-      let sum = 0;
-      for (let i = from; i < to; i++) {
-        sum += be.data[i * 3 + band] ?? 0;
-      }
-      return sum / (to - from);
-    };
-
-    const colRect = (x: number): [number, number, number] => {
-      const yMin = centerY - (colMaxs[x] ?? 0) * maxAmplitude;
-      const yMax = centerY - (colMins[x] ?? 0) * maxAmplitude;
-      return [x, yMin, Math.max(1, yMax - yMin)];
-    };
-
-    if (waveformColor === "blue" && hasBands) {
-      // Blue (Rekordbox style): the envelope height carries loudness; the
-      // colour goes from a celeste (light-blue) base toward white on
-      // bright high-frequency transients (hi-hats, cymbals).
-      //
-      // We do NOT use a low↔high *ratio*: in most material the low band
-      // (kick/bass floor) is a near-constant ~10× the high band, so that
-      // ratio is pinned in a narrow range and the whole view collapses to
-      // one flat colour. The high band, by contrast, is spiky (≈0 between
-      // transients, peaks on them) — that spikiness is the contrast that
-      // should light up the highlights. So we drive the colour from the
-      // high-band level, contrast-stretched by percentile so a single
-      // loud transient can't crush the rest.
-      const bright = new Array<number>(width).fill(0);
-      for (let x = 0; x < width; x++) bright[x] = bandFor(x, 2);
-      const sorted = [...bright].sort((a, b) => a - b);
-      const pLo = sorted[Math.floor((sorted.length - 1) * 0.02)] ?? 0;
-      const pHi = sorted[Math.floor((sorted.length - 1) * 0.99)] ?? 0;
-      const span = Math.max(pHi - pLo, 1e-6);
-      for (let x = 0; x < width; x++) {
-        const [cx, yMin, h] = colRect(x);
-        let t = ((bright[x] ?? 0) - pLo) / span;
-        t = t < 0 ? 0 : t > 1 ? 1 : t;
-        t = Math.pow(t, 0.7); // open up the celeste base, keep the white peaks
-        ctx.fillStyle = lerpColor([135, 206, 235], [245, 250, 255], t);
-        ctx.fillRect(cx, yMin, 1, h);
-      }
-    } else if (waveformColor === "rgb" && hasBands) {
-      // RGB: per-point color from the spectral mix — red=low (kick/bass),
-      // green=mid (vocals/synths), blue=high (hi-hats/cymbals). Using the
-      // relative share of each band (not its absolute level) so the mix
-      // stays stable regardless of the passage's loudness.
-      for (let x = 0; x < width; x++) {
-        const [cx, yMin, h] = colRect(x);
-        const lowE = bandFor(x, 0);
-        const midE = bandFor(x, 1);
-        const highE = bandFor(x, 2);
-        const total = lowE + midE + highE;
-        const share = (v: number) => (total > 0 ? (v / total) * 255 : 0);
-        const r = Math.round(share(lowE));
-        const g = Math.round(share(midE));
-        const b = Math.round(share(highE));
-        ctx.fillStyle = `rgb(${r},${g},${b})`;
-        ctx.fillRect(cx, yMin, 1, h);
-      }
-    } else if (waveformColor === "3band" && hasBands) {
-      // 3-Band: three flat, high-contrast envelopes stacked — blue=low,
-      // amber=mid, white=high. Each spans a height proportional to its
-      // normalized energy, mirrored around the center line.
-      const bands: Array<[number, string]> = [
-        [0, BAND_COLORS.low],
-        [1, BAND_COLORS.mid],
-        [2, BAND_COLORS.high],
-      ];
-      for (const [band, color] of bands) {
-        ctx.fillStyle = color;
-        for (let x = 0; x < width; x++) {
-          const e = bandFor(x, band);
-          if (e < 0.01) continue;
-          const h = Math.max(1, e * maxAmplitude * 0.5);
-          ctx.fillRect(x, centerY - h, 1, h * 2);
-        }
-      }
-    } else {
-      // Solid fallback: no band data (legacy track) or unhandled mode.
-      ctx.fillStyle = "#4a9eff";
-      for (let x = 0; x < width; x++) {
-        const [cx, yMin, h] = colRect(x);
-        ctx.fillRect(cx, yMin, 1, h);
-      }
-    }
-
-    // Draw playhead overlay
-    if (duration_secs > 0) {
-      const playheadX = (positionMs / 1000 / duration_secs) * width;
-      ctx.strokeStyle = '#ff4444';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(playheadX, 0);
-      ctx.lineTo(playheadX, height);
-      ctx.stroke();
-    }
+    const ro = new ResizeObserver(redraw);
+    ro.observe(canvas);
+    return () => ro.disconnect();
   }, [waveform, bandEnergies, waveformColor, positionMs]);
 
   // Calculate beat marker position as percentage
@@ -475,6 +584,9 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
   };
 
   const durationMs = track?.track?.duration_ms ?? 0;
+  const remainingMs = Math.max(0, durationMs - positionMs);
+  const keyNorm = normalizeKey(track?.analysis?.key ?? track?.track?.key ?? null);
+  const bpmValue = track?.analysis?.bpm ?? track?.track?.bpm;
 
   return (
     <section className="player">
@@ -497,37 +609,48 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
             {track?.track?.artist ?? (loading ? "Cargando…" : "Sin pista cargada")}
           </div>
         </div>
+        {/* BPM + key, right-aligned in the info row (Rekordbox style). */}
+        <div className="player-info-values">
+          <div className="player-bpm-value">
+            <span className="player-info-label">BPM</span>
+            <span className="player-info-num">{fmtBpm(bpmValue)}</span>
+          </div>
+          <div className="player-key-value">
+            <span className="player-info-label">Key</span>
+            <span className="player-info-num player-info-key">
+              {keyNorm.camelot} <span className="player-info-key-alt">{keyNorm.standard}</span>
+            </span>
+          </div>
+        </div>
       </div>
 
-      <div className="player-waveform" ref={waveformRef}>
+      {/* Two counters: elapsed (with tenths) and remaining (negative countdown). */}
+      <div className="player-counters">
+        <span className="player-counter player-counter-elapsed">{fmtTenths(positionMs)}</span>
+        <span className="player-counter player-counter-remaining">{fmtRemaining(remainingMs)}</span>
+      </div>
+
+      <div className="player-waveform player-waveform-full" ref={waveformRef}>
         <canvas
           ref={waveformCanvasRef}
           className="player-waveform-canvas"
-          aria-label="Audio waveform"
+          aria-label="Waveform completa"
         />
-        {/* Visible hint when the track has no analysis yet: the waveform
-            stays empty until an analysis job completes and the track is
-            reloaded. */}
         {track && !track.analysis && (
           <div className="player-waveform-hint">
             {loading ? "Cargando…" : "Sin análisis — usa el menú «Analizar pista»"}
           </div>
         )}
-        {/* Beat grid markers (shown when Grid is selected) */}
         {selectedMenu === "grid" && beatGrid && (
           <>
-            {/* Downbeat markers (measure starts) - thicker, accent color */}
             {beatGrid.downbeats.map((downbeatTime, index) => (
               <div
                 key={`downbeat-${index}`}
                 className="beat-marker beat-marker-downbeat"
-                style={{
-                  left: `${getBeatPosition(downbeatTime, durationMs)}%`,
-                }}
+                style={{ left: `${getBeatPosition(downbeatTime, durationMs)}%` }}
                 title={`Downbeat ${index + 1} - ${fmt(downbeatTime * 1000)}`}
               />
             ))}
-            {/* Regular beat markers (downbeat positions are skipped) */}
             {beatGrid.beats.filter(
               (beatTime) =>
                 !beatGrid.downbeats.some((db) => Math.abs(db - beatTime) < 0.01)
@@ -535,42 +658,47 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
               <div
                 key={`beat-${index}`}
                 className="beat-marker beat-marker-beat"
-                style={{
-                  left: `${getBeatPosition(beatTime, durationMs)}%`,
-                }}
+                style={{ left: `${getBeatPosition(beatTime, durationMs)}%` }}
                 title={`Beat ${index + 1} - ${fmt(beatTime * 1000)}`}
               />
             ))}
           </>
         )}
-
-        {/* Progress fill */}
         <div className="player-progress">
           <div
             className="player-progress-fill"
             style={{ width: `${durationMs > 0 ? Math.min((positionMs / durationMs) * 100, 100) : 0}%` }}
           />
         </div>
-
-        {/* Debug window */}
-        {debugEnabled && (
-          <div className="player-debug">
-            <div>Debug Info:</div>
-            <div>{debugInfo}</div>
-            <div>Status: {playing ? "PLAYING" : "PAUSED"}</div>
-            {track?.track && (
-              <div>
-                Track: {track.track.title} - {track.track.artist}
-              </div>
-            )}
-          </div>
-        )}
       </div>
+
+      <div className="player-waveform player-waveform-zoom" ref={zoomWaveformRef}>
+        <canvas
+          ref={zoomWaveformCanvasRef}
+          className="player-waveform-canvas"
+          aria-label="Waveform ampliada"
+        />
+        {/* Centered playhead marker — content scrolls, marker stays put. */}
+        <div className="player-zoom-playhead" aria-hidden="true" />
+      </div>
+
+      {/* Debug window */}
+      {debugEnabled && (
+        <div className="player-debug">
+          <div>Debug Info:</div>
+          <div>{debugInfo}</div>
+          <div>Status: {playing ? "PLAYING" : "PAUSED"}</div>
+          {track?.track && (
+            <div>
+              Track: {track.track.title} - {track.track.artist}
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="player-controls">
         {/* Left section: Transport controls */}
         <div className="player-controls-left">
-          <span className="player-time">{fmt(positionMs)}</span>
           <button
             className="player-btn player-btn-play"
             onClick={handlePlayPause}
@@ -637,28 +765,6 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
               </ul>
             )}
           </div>
-        </div>
-
-        {/* Time / BPM / Key (keep on far right) */}
-        <span className="player-time">{durationMs > 0 ? fmt(durationMs) : fmt(0)}</span>
-        <div className="player-bpm">
-          <label>BPM</label>
-          <input
-            type="number"
-            defaultValue={track?.analysis?.bpm ?? 128}
-            min="40"
-            max="220"
-            disabled={!track}
-          />
-        </div>
-        <div className="player-key">
-          <label>Key</label>
-          <input
-            type="text"
-            defaultValue={track?.analysis?.key ?? "8A"}
-            size={4}
-            disabled={!track}
-          />
         </div>
       </div>
     </section>
