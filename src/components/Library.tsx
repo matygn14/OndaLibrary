@@ -93,9 +93,6 @@ const mix3 = (
 const rgbStr = (c: [number, number, number] | number[]) =>
   `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`;
 
-/** Celeste base → near-white, same stops as the player's Blue mode. */
-const BLUE_BASE: [number, number, number] = [0, 85, 225];
-const BLUE_PEAK: [number, number, number] = [245, 250, 255];
 /** low=blue, mid=amber, high=white — mirrors the player's BAND_COLORS (recordbox SINGLE palette). */
 const GRID_BAND_COLORS: [number, number, number][] = [
   [0, 85, 225],
@@ -260,28 +257,26 @@ function buildPreviewPaths(
   const full = subPath(0, PREVIEW_COLS);
 
   if (mode === "blue" && hasBands) {
-    // Blue mode per recordbox: bass ratio drives blue↔white gradient.
-    // high bass ratio → blue; high treble ratio → white/cyan.
-    // We use bass/treble ratio stretched to p2-p99 and gamma 0.7.
-    // Quantized into 10 steps so runs stay cheap.
-    const basses = colBands.filter((_, i) => i % 3 === 0);
-    const sorted = [...basses].sort((a, b) => a - b);
-    const pLo = sorted[Math.floor((sorted.length - 1) * 0.02)] ?? 0;
-    const pHi = sorted[Math.floor((sorted.length - 1) * 0.99)] ?? 0;
-    const stretch = Math.max(pHi - pLo, 1e-6);
-    const LEVELS = 10;
+    // Blue mode per recordbox: white = 7 - 8 * bass / peak where peak = hi (high band).
+    // High bass (low band) relative to high band → more blue (step 7).
+    // High treble (high band) relative to low band → more white (step 0).
+    // This matches recordbox's exact formula from colour.rs.
     const levelOf = (b: number) => {
-      const v = colBands[b * 3] ?? 0; // low band = bass
-      let t = (v - pLo) / stretch;
-      t = t < 0 ? 0 : t > 1 ? 1 : t;
-      // Invert: high bass → low level (blue), low bass → high level (white)
-      t = Math.pow(1 - t, 0.7);
-      return Math.round(t * (LEVELS - 1));
+      const bass = colBands[b * 3] ?? 0;     // low band = bass
+      const treble = colBands[b * 3 + 2] ?? 0; // high band = treble (peak)
+      if (treble > 1e-6) {
+        // recordbox: white = 7 - 8 * bass / peak
+        const white = 7 - 8 * bass / treble;
+        const step = Math.max(0, Math.min(7, Math.round(white)));
+        return step;
+      }
+      // No treble energy → bass-heavy → blue (step 7)
+      return 7;
     };
     return runPaths(levelOf, (lvl) =>
-      lvl <= 0
-        ? "rgba(0, 85, 225, 0.65)"
-        : rgba(mix3(BLUE_BASE, BLUE_PEAK, lvl / (LEVELS - 1)), 0.65)
+      lvl >= 7
+        ? "rgba(0, 85, 225, 0.65)"  // blue
+        : rgba(mix3([0, 85, 225], [245, 250, 255], lvl / 7), 0.65)
     );
   }
 

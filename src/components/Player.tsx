@@ -259,29 +259,29 @@ function drawWaveformCanvas(
   };
 
   if (color === "blue" && hasBands) {
-    // Blue mode per recordbox: bass ratio drives blue↔white gradient.
-    // high bass ratio → blue; high treble ratio → white/cyan.
-    // Uses recordbox formula: white = 7 - 8 * bass / peak (quantized to 8 steps).
-    // We use bass/treble ratio stretched to p2-p99 and gamma 0.7.
-    const bassVals = new Array<number>(width).fill(0);
-    const trebleVals = new Array<number>(width).fill(0);
-    for (let x = 0; x < width; x++) {
-      const tc = tAtX(x + 0.5);
-      bassVals[x] = bandAt(0, tc);   // low band = bass
-      trebleVals[x] = bandAt(2, tc); // high band = treble
-    }
-    // Stretch bass values to p2-p99 for consistent scaling
-    const sortedBass = [...bassVals].sort((a, b) => a - b);
-    const pLo = sortedBass[Math.floor((sortedBass.length - 1) * 0.02)] ?? 0;
-    const pHi = sortedBass[Math.floor((sortedBass.length - 1) * 0.99)] ?? 0;
-    const span = Math.max(pHi - pLo, 1e-6);
+    // Blue mode per recordbox: white = 7 - 8 * bass / peak where peak = hi (high band).
+    // High bass (low band) relative to high band → more blue (step 7).
+    // High treble (high band) relative to low band → more white (step 0).
+    // This matches recordbox's exact formula from colour.rs.
     for (let x = 0; x < width; x++) {
       const [cx, yMin, h] = colRect(x);
-      const bass = (bassVals[x] - pLo) / span;
-      const bassClamped = bass < 0 ? 0 : bass > 1 ? 1 : bass;
-      // Bass ratio: high bass → low t (blue), low bass → high t (white)
-      const t = Math.pow(1 - bassClamped, 0.7);
-      ctx.fillStyle = lerpColor([0, 85, 225], [245, 250, 255], t);
+      const tc = tAtX(x + 0.5);
+      const bass = bandAt(0, tc);   // low band = bass
+      const treble = bandAt(2, tc); // high band = treble (used as peak)
+      // Peak = high band energy (treble), per recordbox
+      const peak = treble;
+      if (peak > 1e-6) {
+        // recordbox: white = 7 - 8 * bass / peak (quantized to 8 steps 0-7)
+        // high bass/peak → small white (more blue, step 7)
+        // low bass/peak → large white (more white, step 0)
+        const white = 7 - 8 * bass / peak;
+        const step = Math.max(0, Math.min(7, Math.round(white)));
+        const t = step / 7; // 0 = blue, 1 = white
+        ctx.fillStyle = lerpColor([0, 85, 225], [245, 250, 255], t);
+      } else {
+        // No treble energy → treat as bass-heavy → blue
+        ctx.fillStyle = "rgb(0,85,225)";
+      }
       ctx.fillRect(cx, yMin, 1, h);
     }
   } else if (color === "rgb" && hasBands) {
