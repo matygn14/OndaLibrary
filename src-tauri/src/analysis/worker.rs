@@ -309,11 +309,13 @@ fn run_analysis_job(
         message: "Generando forma de onda…".to_string(),
     });
     let waveform_config = WaveformConfig::default();
-    let waveform = generate_waveform(&mono, target_sample_rate, waveform_config.buckets)?;
+    let duration_secs = mono.len() as f64 / target_sample_rate as f64;
+    let buckets = waveform_config.buckets_for(duration_secs);
+    let waveform = generate_waveform(&mono, target_sample_rate, buckets)?;
     let waveform_json = waveform.to_json();
 
     // Compute per-bucket band energies (low/mid/high) for colored waveform modes
-    let band_energies = generate_band_energies(&mono, target_sample_rate, waveform_config.buckets)?;
+    let band_energies = generate_band_energies(&mono, target_sample_rate, buckets)?;
     let band_energy_json = band_energies.to_json();
 
     if handle.is_cancelled() {

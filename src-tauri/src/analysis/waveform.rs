@@ -140,24 +140,40 @@ pub fn generate_waveform(
 /// Waveform generation configuration
 #[derive(Debug, Clone, Copy)]
 pub struct WaveformConfig {
-    /// Number of buckets for the waveform (resolution)
-    /// ~16000 gives high-definition envelopes for deep zoom (≈67
-    /// samples/s on a 4-minute track, Rekordbox-like density); the
-    /// renderer interpolates between buckets when more detail is shown
-    /// than the data carries.
-    pub buckets: usize,
+    /// Waveform density in buckets per second at the finest (zoomable) level.
+    ///
+    /// The Rekordbox-style reference stores a fixed *rate* of columns at its
+    /// finest level rather than a fixed count, so detail scales with track
+    /// length: a short clip and a 7-minute track get the same detail per
+    /// second. 150/s is dense enough that the zoom window shows real
+    /// structure (≈3000 samples across a 20-second window) while the actual
+    /// bucket count is still derived from the track's duration.
+    pub buckets_per_sec: f32,
 }
 
 impl Default for WaveformConfig {
     fn default() -> Self {
-        Self { buckets: 16000 }
+        Self {
+            buckets_per_sec: 150.0,
+        }
     }
 }
 
 impl WaveformConfig {
-    /// Create with custom bucket count
-    pub fn with_buckets(buckets: usize) -> Self {
-        Self { buckets }
+    /// Bucket count for a track of the given duration, derived from the
+    /// density. Clamped so tiny clips don't under-produce and hour-long
+    /// recordings don't over-produce.
+    pub fn buckets_for(&self, duration_secs: f64) -> usize {
+        if !(duration_secs.is_finite()) || duration_secs <= 0.0 {
+            return 0;
+        }
+        let n = (duration_secs * self.buckets_per_sec as f64).round() as usize;
+        n.clamp(8, 40_000)
+    }
+
+    /// Create with custom buckets-per-second density
+    pub fn with_buckets_per_sec(buckets_per_sec: f32) -> Self {
+        Self { buckets_per_sec }
     }
 }
 
@@ -231,48 +247,93 @@ fn band_value(data: &[f32], bucket: usize, band: usize) -> f32 {
     if i < data.len() { data[i] } else { 0.0 }
 }
 
-/// One-pole IIR lowpass filter: `y[n] = y[n-1] + alpha * (x[n] - y[n-1])`
-struct OnePoleLowpass {
-    alpha: f32,
-    y: f32,
-}
-
-impl OnePoleLowpass {
-    /// Create a lowpass with the given cutoff frequency at `sample_rate`
-    fn new(cutoff_hz: f32, sample_rate: u32) -> Self {
-        let dt = 1.0 / sample_rate as f32;
-        let alpha = dt / (dt + 1.0 / (std::f32::consts::PI * 2.0 * cutoff_hz));
-        Self { alpha, y: 0.0 }
-    }
-
-    /// Push one sample, returns the filtered value
-    fn process(&mut self, x: f32) -> f32 {
-        self.y += self.alpha * (x - self.y);
-        self.y
-    }
-}
-
-/// Two cascaded one-pole lowpass stages (−12 dB/oct roll-off).
+/// 4th-order Butterworth lowpass: two cascaded 2nd-order biquad sections
+/// (Q = 0.7071, flat passband, steep transition ≈ −80 dB/decade combined).
 ///
-/// A single pole rolls off at −6 dB/oct, so its stopband leaks a lot of
-/// energy into the neighbouring band (e.g. an 8 kHz hat still drives the
-/// "mid" band). Two cascaded stages keep the bands far cleaner while
-/// staying O(n).
-struct TwoPoleLowpass {
-    a: OnePoleLowpass,
-    b: OnePoleLowpass,
+/// Coefficients are the standard RBJ 2nd-order lowpass design (Audio EQ
+/// Cookbook) with Q = 0.7071 (Butterworth): from ω₀ = 2π·fc/fs and
+/// α = sin(ω₀)/(2Q),
+///
+/// ```text
+/// A  = 1 + α
+/// b0 = 0.5(1 − cos ω₀)/A,  b1 = (1 − cos ω₀)/A,  b2 = b0
+/// a1 = −2·cos ω₀/A (stored with the minus, since DF-II subtracts it),
+/// a2 = (1 − α)/A
+/// ```
+///
+/// Two identical sections in cascade give a 4th-order response, so the band
+/// splits stay far cleaner than the previous two one-pole stages
+/// (−12 dB/oct): an 8 kHz hi-hat barely bleeds into "mid", and a slow
+/// volume swell doesn't register as "bass". This mirrors the reference
+/// (adamsardo/recordbox), which cascades two `Biquad::new("lp", f, 0.707,
+/// fs)` sections per band split.
+///
+/// Each section is a Direct-Form-II biquad:
+/// `y[n] = b0·x + b1·x[n-1] + b2·x[n-2] − a1·y[n-1] − a2·y[n-2]`
+struct ButterworthLowpass4 {
+    b0: f32,
+    b1: f32,
+    b2: f32,
+    a1: f32,
+    a2: f32,
+    // Section 1 state (Direct-Form-II delays)
+    z1x1: f32,
+    z1x2: f32,
+    z1y1: f32,
+    z1y2: f32,
+    // Section 2 state
+    z2x1: f32,
+    z2x2: f32,
+    z2y1: f32,
+    z2y2: f32,
 }
 
-impl TwoPoleLowpass {
+impl ButterworthLowpass4 {
     fn new(cutoff_hz: f32, sample_rate: u32) -> Self {
+        // 1/√2, Butterworth
+        let q = std::f32::consts::FRAC_1_SQRT_2;
+        let w0 = std::f32::consts::PI * 2.0 * cutoff_hz / sample_rate as f32;
+        let cos_w0 = w0.cos();
+        let sin_w0 = w0.sin();
+        let alpha = sin_w0 / (2.0 * q);
+        let a = 1.0 + alpha;
         Self {
-            a: OnePoleLowpass::new(cutoff_hz, sample_rate),
-            b: OnePoleLowpass::new(cutoff_hz, sample_rate),
+            b0: 0.5 * (1.0 - cos_w0) / a,
+            b1: (1.0 - cos_w0) / a,
+            b2: 0.5 * (1.0 - cos_w0) / a,
+            a1: -2.0 * cos_w0 / a,
+            a2: (1.0 - alpha) / a,
+            z1x1: 0.0,
+            z1x2: 0.0,
+            z1y1: 0.0,
+            z1y2: 0.0,
+            z2x1: 0.0,
+            z2x2: 0.0,
+            z2y1: 0.0,
+            z2y2: 0.0,
         }
     }
 
+    /// Push one sample through both sections; returns the 4th-order
+    /// lowpass output.
     fn process(&mut self, x: f32) -> f32 {
-        self.b.process(self.a.process(x))
+        // Section 1 (Direct-Form-II)
+        let y1 = self.b0 * x + self.b1 * self.z1x1 + self.b2 * self.z1x2
+            - self.a1 * self.z1y1
+            - self.a2 * self.z1y2;
+        self.z1x2 = self.z1x1;
+        self.z1x1 = x;
+        self.z1y2 = self.z1y1;
+        self.z1y1 = y1;
+        // Section 2 (same coefficients, section 1 output as input)
+        let y2 = self.b0 * y1 + self.b1 * self.z2x1 + self.b2 * self.z2x2
+            - self.a1 * self.z2y1
+            - self.a2 * self.z2y2;
+        self.z2x2 = self.z2x1;
+        self.z2x1 = y1;
+        self.z2y2 = self.z2y1;
+        self.z2y1 = y2;
+        y2
     }
 }
 
@@ -283,9 +344,10 @@ const MID_CUTOFF_HZ: f32 = 4000.0;
 /// Compute per-bucket low/mid/high band energies from mono audio.
 ///
 /// Used for Rekordbox-style colored waveforms (Blue / RGB / 3-Band modes).
-/// Runs two cascaded-pole IIR filters over the audio:
-/// - low band = highpass(lowpass(LOW_CUTOFF_HZ)) — removes DC so a slow
-///   volume swell cannot register as "bass energy"
+/// Runs two 4th-order Butterworth IIR lowpass filters over the audio:
+/// - low band = lowpass(LOW_CUTOFF_HZ) — the steep 4th-order roll-off
+///   keeps the band clean (a slow volume swell doesn't masquerade as
+///   "bass energy")
 /// - high band = x - lowpass(MID_CUTOFF_HZ)
 /// - mid band = lowpass(MID_CUTOFF_HZ) - lowpass(LOW_CUTOFF_HZ)
 ///
@@ -310,8 +372,8 @@ pub fn generate_band_energies(
     let total_frames = mono_audio.len();
     let frames_per_bucket = ((total_frames as f64 / buckets as f64).ceil() as usize).max(1);
 
-    let mut lp_low = TwoPoleLowpass::new(LOW_CUTOFF_HZ, sample_rate);
-    let mut lp_mid = TwoPoleLowpass::new(MID_CUTOFF_HZ, sample_rate);
+    let mut lp_low = ButterworthLowpass4::new(LOW_CUTOFF_HZ, sample_rate);
+    let mut lp_mid = ButterworthLowpass4::new(MID_CUTOFF_HZ, sample_rate);
 
     // Per-bucket sum-of-squares for each band
     let mut low_sq = 0.0f32;
@@ -503,6 +565,29 @@ mod tests {
             high_total > mid_total,
             "high {high_total} should exceed mid {mid_total}"
         );
+    }
+
+    #[test]
+    fn test_waveform_config_buckets_for() {
+        let cfg = WaveformConfig::default();
+        assert_eq!(cfg.buckets_per_sec, 150.0);
+
+        // 4-minute track → 4 * 60 * 150 = 36000 buckets
+        let buckets = cfg.buckets_for(240.0);
+        assert_eq!(buckets, 36000);
+
+        // A 20-second preview → 3000 buckets
+        assert_eq!(cfg.buckets_for(20.0), 3000);
+
+        // Shorter than one bucket still gets the 8-bucket minimum
+        assert_eq!(cfg.buckets_for(0.02), 8);
+
+        // Garbage input clamps to zero rather than panicking
+        assert_eq!(cfg.buckets_for(f64::NAN), 0);
+        assert_eq!(cfg.buckets_for(-1.0), 0);
+
+        // Very long recordings clamp so the JSON doesn't blow up
+        assert_eq!(cfg.buckets_for(600.0), 40000);
     }
 
     #[test]
