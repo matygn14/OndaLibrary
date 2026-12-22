@@ -82,6 +82,10 @@ export interface AnalysisData {
   bpm: number;
   bpm_confidence: number;
   key: string;
+  /** Whether the detected key is a minor mode (false = major) */
+  is_minor?: boolean;
+  /** Camelot wheel code (e.g. "6A" for Gm, "9B" for G major) */
+  camelot?: string;
   key_confidence: number;
   beatgrid_json: string;
   waveform_json: string;

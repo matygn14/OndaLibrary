@@ -22,6 +22,8 @@ pub fn run_migrations(conn: &mut Connection) -> AppResult<()> {
         M::up(include_str!("migrations/007_waveform.sql")),
         // Migration 8: Add band energy column to analysis table
         M::up(include_str!("migrations/008_band_energy.sql")),
+        // Migration 9: Store Camelot wheel code and key mode alongside analysis key
+        M::up(include_str!("migrations/009_analysis_key_mode.sql")),
     ]);
 
     migrations

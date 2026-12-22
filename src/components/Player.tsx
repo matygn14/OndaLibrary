@@ -57,7 +57,33 @@ const STANDARD_TO_KEY: Record<string, [string, boolean]> = {
   "G#m": ["1A", true], "Am": ["8A", true], "A#m": ["3A", true], "Bm": ["10A", true],
 };
 
-function normalizeKey(key: string | null | undefined): { camelot: string; standard: string } {
+/**
+ * Normalise a key for display in both notations.
+ *
+ * @param key A plain note name ("A", "C#", "Gm") or a Camelot code ("8A").
+ * @param preCamelot Authoritative Camelot code from the analysis pipeline
+ *   (preferred — a bare note name can't tell major from minor, but a
+ *   Camelot code can).
+ * @param preIsMinor Authoritative minor/major flag from the analysis
+ *   pipeline, used to disambiguate a bare note name when no Camelot code
+ *   is present.
+ */
+function normalizeKey(
+  key: string | null | undefined,
+  preCamelot?: string,
+  preIsMinor?: boolean
+): { camelot: string; standard: string } {
+  // Authoritative Camelot code from the analysis pipeline.
+  if (preCamelot && preCamelot.trim()) {
+    const camelot = preCamelot.trim().toUpperCase();
+    const std = KEY_TO_STANDARD[camelot];
+    if (std) {
+      const [note, minor] = std;
+      return { camelot, standard: minor ? `${note}m` : note };
+    }
+    return { camelot, standard: key?.trim() || camelot };
+  }
+
   if (!key) return { camelot: "—", standard: "—" };
   const k = key.trim();
   // Already a Camelot code (e.g. "8A").
@@ -77,7 +103,8 @@ function normalizeKey(key: string | null | undefined): { camelot: string; standa
   const noteMatch = /^(C#|G#|A#|D#|F#|C|D|E|F|G|A|B)\s*(m?)$/i.exec(k);
   if (noteMatch) {
     const note = noteMatch[1];
-    const minor = noteMatch[2] != null && noteMatch[2] !== "";
+    const minor =
+      preIsMinor !== undefined ? preIsMinor : noteMatch[2] != null && noteMatch[2] !== "";
     const keyName = minor ? `${note}m` : note;
     const entry = STANDARD_TO_KEY[keyName];
     if (entry) {
@@ -585,7 +612,11 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
 
   const durationMs = track?.track?.duration_ms ?? 0;
   const remainingMs = Math.max(0, durationMs - positionMs);
-  const keyNorm = normalizeKey(track?.analysis?.key ?? track?.track?.key ?? null);
+  const keyNorm = normalizeKey(
+    track?.analysis?.key ?? track?.track?.key ?? null,
+    track?.analysis?.camelot,
+    track?.analysis?.is_minor
+  );
   const bpmValue = track?.analysis?.bpm ?? track?.track?.bpm;
 
   return (

@@ -61,6 +61,12 @@ pub struct AnalysisData {
     pub bpm: f32,
     pub bpm_confidence: f32,
     pub key: String,
+    /// Whether the detected key is a minor mode (false = major)
+    #[serde(default)]
+    pub is_minor: bool,
+    /// Camelot wheel code (e.g. "6A" for Gm, "9B" for G major)
+    #[serde(default)]
+    pub camelot: String,
     pub key_confidence: f32,
     pub beatgrid_json: String, // Serialized BeatGrid
     pub waveform_json: String, // Serialized WaveformData

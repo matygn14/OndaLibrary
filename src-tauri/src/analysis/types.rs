@@ -37,6 +37,10 @@ pub struct AnalysisResult {
     pub bpm: f32,
     pub bpm_confidence: f32,
     pub key: String,
+    #[serde(default)]
+    pub is_minor: bool,
+    #[serde(default)]
+    pub camelot: String,
     pub key_confidence: f32,
     pub beatgrid: BeatGrid,
     pub loudness_lufs: f32,
@@ -204,6 +208,10 @@ pub struct StoredAnalysis {
     pub bpm: f32,
     pub bpm_confidence: f32,
     pub key: String,
+    #[serde(default)]
+    pub is_minor: bool,
+    #[serde(default)]
+    pub camelot: String,
     pub key_confidence: f32,
     pub beatgrid_json: String,
     pub waveform_json: String,
