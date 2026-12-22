@@ -58,6 +58,19 @@ pub struct PreviewHandle {
     pub channels: u16,
 }
 
+impl Clone for PreviewHandle {
+    fn clone(&self) -> Self {
+        Self {
+            track_id: self.track_id,
+            position: AtomicU64::new(self.position.load(Ordering::Relaxed)),
+            playing: AtomicBool::new(self.playing.load(Ordering::Relaxed)),
+            duration_frames: self.duration_frames,
+            sample_rate: self.sample_rate,
+            channels: self.channels,
+        }
+    }
+}
+
 impl PreviewHandle {
     pub fn new(track_id: i64, decoded: &DecodedTrack) -> Self {
         Self {

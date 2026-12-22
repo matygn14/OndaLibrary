@@ -661,6 +661,7 @@ fn import_beatgrid(
         time_signature,
         first_beat_offset,
         beat_details,
+        anchors: Vec::new(), // Empty anchors for imported constant tempo grids
     };
 
     let beatgrid_json = serde_json::to_string(&beatgrid).map_err(|e| {

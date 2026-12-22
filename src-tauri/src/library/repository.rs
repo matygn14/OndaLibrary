@@ -647,6 +647,81 @@ fn build_playlist_tree(mut playlists: Vec<Playlist>) -> Vec<Playlist> {
     roots
 }
 
+/// Grid repository for beatgrid anchors (Rekordbox-compatible)
+pub struct GridRepository {
+    pool: Arc<Mutex<Connection>>,
+}
+
+impl GridRepository {
+    pub fn new(pool: Arc<Mutex<Connection>>) -> Self {
+        Self { pool }
+    }
+
+    /// Save beatgrid anchors to database
+    pub fn save_grid(
+        &self,
+        track_id: i64,
+        anchors_json: &str,
+        grid_mode: &str,
+        avg_bpm_centi: i32,
+        beat_list_signature: Option<i64>,
+    ) -> AppResult<()> {
+        let conn = self.pool.lock().unwrap();
+        let now = Utc::now().timestamp_millis();
+        conn.execute(
+            "INSERT OR REPLACE INTO grids (track_id, anchors_json, beat_list_signature, grid_mode, avg_bpm_centi, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?,
+                COALESCE((SELECT created_at FROM grids WHERE track_id = ?), ?),
+                ?)",
+            params![track_id, anchors_json, beat_list_signature, grid_mode, avg_bpm_centi, track_id, now, now],
+        )?;
+        Ok(())
+    }
+
+    /// Get beatgrid anchors for a track
+    pub fn get_grid(&self, track_id: i64) -> AppResult<Option<GridData>> {
+        let conn = self.pool.lock().unwrap();
+        let grid = conn.query_row(
+            "SELECT track_id, anchors_json, beat_list_signature, grid_mode, avg_bpm_centi, created_at, updated_at FROM grids WHERE track_id = ?",
+            params![track_id],
+            |row| self.row_to_grid(row),
+        ).optional()?;
+        Ok(grid)
+    }
+
+    fn row_to_grid(&self, row: &Row) -> rusqlite::Result<GridData> {
+        let created_ts: i64 = row.get(5)?;
+        let updated_ts: i64 = row.get(6)?;
+        Ok(GridData {
+            track_id: row.get(0)?,
+            anchors_json: row.get(1)?,
+            beat_list_signature: row.get(2)?,
+            grid_mode: row.get(3)?,
+            avg_bpm_centi: row.get(4)?,
+            created_at: Utc
+                .timestamp_millis_opt(created_ts)
+                .single()
+                .unwrap_or_else(Utc::now),
+            updated_at: Utc
+                .timestamp_millis_opt(updated_ts)
+                .single()
+                .unwrap_or_else(Utc::now),
+        })
+    }
+}
+
+/// Grid data from database
+#[derive(Debug, Clone)]
+pub struct GridData {
+    pub track_id: i64,
+    pub anchors_json: String,
+    pub beat_list_signature: Option<i64>,
+    pub grid_mode: String,
+    pub avg_bpm_centi: i32,
+    pub created_at: chrono::DateTime<Utc>,
+    pub updated_at: chrono::DateTime<Utc>,
+}
+
 /// Export job repository
 pub struct ExportJobRepository {
     pool: Arc<Mutex<Connection>>,

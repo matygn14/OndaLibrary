@@ -11,7 +11,7 @@ use crate::analysis::types::{
 use crate::analysis::waveform::{WaveformConfig, generate_band_energies, generate_waveform};
 use crate::audio::decoder::decode_file;
 use crate::audio::utils::{convert_to_mono, resample_audio};
-use crate::library::repository::TrackRepository;
+use crate::library::repository::{GridRepository, TrackRepository};
 use crate::library::types::AnalysisData;
 use crate::utils::error::{AnalysisError, AppError, AppResult};
 use chrono::Utc;
@@ -33,6 +33,7 @@ pub struct AnalysisWorker {
     config: AnalysisConfig,
     running: Arc<AtomicBool>,
     tracks: Arc<TrackRepository>,
+    grids: Arc<GridRepository>,
 }
 
 impl AnalysisWorker {
@@ -41,6 +42,7 @@ impl AnalysisWorker {
         config: AnalysisConfig,
         threads: usize,
         tracks: Arc<TrackRepository>,
+        grids: Arc<GridRepository>,
     ) -> AppResult<Self> {
         let pool = ThreadPoolBuilder::new()
             .num_threads(threads)
@@ -56,6 +58,7 @@ impl AnalysisWorker {
             config,
             running: Arc::new(AtomicBool::new(true)),
             tracks,
+            grids,
         })
     }
 
@@ -83,6 +86,7 @@ impl AnalysisWorker {
         let config = self.config.clone();
         let running = self.running.clone();
         let tracks = self.tracks.clone();
+        let grids = self.grids.clone();
 
         // Spawn on Rayon pool
         self.pool.spawn(move || {
@@ -92,6 +96,7 @@ impl AnalysisWorker {
                 progress_tx: &progress_tx,
                 running: &running,
                 tracks: &tracks,
+                grids: &grids,
             };
             // catch_unwind so a panic cannot silently kill the job: without it,
             // Rayon swallows the panic and the job would stay "Running" forever.
@@ -217,6 +222,7 @@ struct JobContext<'a> {
     progress_tx: &'a mpsc::UnboundedSender<AnalysisProgress>,
     running: &'a Arc<AtomicBool>,
     tracks: &'a Arc<TrackRepository>,
+    grids: &'a Arc<GridRepository>,
 }
 
 /// Run a single analysis job - unified pipeline that decodes once
@@ -425,6 +431,13 @@ fn run_analysis_job(
     });
 
     let beatgrid_json = serde_json::to_string(&result.beatgrid).unwrap_or_default();
+    let anchors_json = serde_json::to_string(&result.beatgrid.anchors).unwrap_or_default();
+    let grid_mode = if config.variable_tempo {
+        "variable"
+    } else {
+        "constant"
+    };
+    let avg_bpm_centi = (result.bpm * 100.0).round() as i32;
     let analysis_data = AnalysisData {
         track_id,
         bpm: result.bpm,
@@ -442,6 +455,15 @@ fn run_analysis_job(
     };
 
     tracks.update_analysis(track_id, &analysis_data)?;
+
+    // Save grid anchors to separate grids table (Rekordbox-compatible)
+    ctx.grids.save_grid(
+        track_id,
+        &anchors_json,
+        grid_mode,
+        avg_bpm_centi,
+        None, // beat_list_signature - optional for listed-beat grids
+    )?;
 
     // Update job as completed
     {
@@ -502,7 +524,8 @@ impl From<&AnalysisConfig> for BeatGridConfig {
             quantization_strength: 0.8,
             downbeat_detection: true,
             variable_tempo: config.variable_tempo,
-            tempo_change_threshold: 2.0,
+            tempo_change_threshold_centi: 200, // 2.0 BPM in centi-BPM
+            drift_threshold_us: 500,
         }
     }
 }

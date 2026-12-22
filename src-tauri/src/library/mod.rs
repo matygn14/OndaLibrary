@@ -9,7 +9,9 @@ pub mod scanner;
 pub mod types;
 
 use crate::library::db::{open_connection, run_migrations};
-use crate::library::repository::{ExportJobRepository, PlaylistRepository, TrackRepository};
+use crate::library::repository::{
+    ExportJobRepository, GridRepository, PlaylistRepository, TrackRepository,
+};
 use crate::library::scanner::Scanner;
 use crate::library::types::{
     AnalysisData, CuePoint, ExportJob, ImportProgress, ImportResult, Page, PagedResult, Playlist,
@@ -29,6 +31,7 @@ pub struct Library {
     track_repo: Arc<TrackRepository>,
     playlist_repo: Arc<PlaylistRepository>,
     export_job_repo: Arc<ExportJobRepository>,
+    grid_repo: Arc<GridRepository>,
     scanner: Arc<Mutex<Scanner>>,
 }
 
@@ -42,6 +45,7 @@ impl Library {
         let track_repo = Arc::new(TrackRepository::new(conn.clone()));
         let playlist_repo = Arc::new(PlaylistRepository::new(conn.clone()));
         let export_job_repo = Arc::new(ExportJobRepository::new(conn.clone()));
+        let grid_repo = Arc::new(GridRepository::new(conn.clone()));
         let scanner = Arc::new(Mutex::new(Scanner::new(track_repo.clone())));
 
         Ok(Self {
@@ -49,6 +53,7 @@ impl Library {
             track_repo,
             playlist_repo,
             export_job_repo,
+            grid_repo,
             scanner,
         })
     }
@@ -66,6 +71,11 @@ impl Library {
     /// Get export job repository
     pub fn export_jobs(&self) -> Arc<ExportJobRepository> {
         self.export_job_repo.clone()
+    }
+
+    /// Get grid repository
+    pub fn grids(&self) -> Arc<GridRepository> {
+        self.grid_repo.clone()
     }
 
     /// Get scanner

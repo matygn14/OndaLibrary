@@ -34,9 +34,10 @@ anyhow = "1"
 tokio = { version = "1", features = ["full", "rt-multi-thread"] }
 
 # Audio
-cpal = { version = "0.15", features = [] }
+cpal = { version = "0.15", features = [], default-features = false }
 symphonia = { version = "0.5", features = ["default", "vorbis", "mp3", "flac", "aac", "isomp4", "wav"] }
 parking_lot = "0.12"
+atomic_float = "0.1"
 
 # Database
 rusqlite = { version = "0.31", features = ["bundled", "modern_sqlite", "load_extension", "vtab"] }
@@ -72,7 +73,6 @@ tempfile = "3"
 default = []
 # Optional backends (platform-specific, disabled by default)
 jack = ["cpal/jack"]        # Linux/BSD JACK support
-asio = ["cpal/asio"]        # Windows ASIO support (requires ASIO SDK)
 
 [profile.release]
 codegen-units = 1

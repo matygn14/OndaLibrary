@@ -46,6 +46,35 @@ fn to_centi_bpm(bpm: f32) -> u16 {
     (bpm * 100.0).round() as u16
 }
 
+/// Legacy BPM reconciliation (Rekordbox Normal mode octave rules):
+/// - If BPM * 2 ≈ detected and detected ≤ 90 → double (half-tempo fix)
+/// - If BPM / 2 ≈ detected and detected ≥ 140 → halve (double-tempo fix)
+/// - Else snap to 70–180 range
+///
+/// This fixes the classic 68.45 vs 138 half-tempo ambiguity.
+fn reconcile_legacy_bpm(bpm: f32) -> f32 {
+    // If detected BPM is in the low range (≤90), check if doubling gives a more standard tempo
+    if bpm <= 90.0 {
+        let doubled = bpm * 2.0;
+        // Check if doubled is in the common DJ range (120-180)
+        if (110.0..=190.0).contains(&doubled) {
+            return doubled;
+        }
+    }
+
+    // If detected BPM is in the high range (≥140), check if halving gives a more standard tempo
+    if bpm >= 140.0 {
+        let halved = bpm / 2.0;
+        // Check if halved is in the common DJ range (70-100)
+        if (65.0..=100.0).contains(&halved) {
+            return halved;
+        }
+    }
+
+    // Snap to reasonable DJ range
+    bpm.clamp(60.0, 200.0)
+}
+
 /// Detect BPM from audio file
 pub fn detect_bpm(
     path: &std::path::Path,
@@ -53,7 +82,9 @@ pub fn detect_bpm(
     handle: &AnalysisHandle,
 ) -> AppResult<(f32, f32)> {
     let result = detect_bpm_detailed(path, config, handle)?;
-    Ok((result.bpm, result.confidence))
+    // Apply legacy BPM reconciliation (Rekordbox Normal mode octave rules)
+    let reconciled_bpm = reconcile_legacy_bpm(result.bpm);
+    Ok((reconciled_bpm, result.confidence))
 }
 
 /// Detect BPM with detailed onset information for beatgrid generation
@@ -280,7 +311,12 @@ fn detect_onsets(
     Ok(onsets)
 }
 
-/// Estimate tempo from onset intervals using autocorrelation
+/// Estimate tempo from onset intervals using autocorrelation with
+/// Rekordbox-style half/double tempo resolution:
+/// 1. Histogram of IOIs → peak candidates
+/// 2. Harmonic candidates (half/double)
+/// 3. Focus-stage cross-check: validate grid alignment at candidate tempos
+/// 4. Legacy reconciliation (octave rules)
 fn estimate_tempo(
     onsets: &[f64],
     _sample_rate: u32,
@@ -333,7 +369,7 @@ fn estimate_tempo(
     // Sort by count
     peaks.sort_by_key(|a| std::cmp::Reverse(a.1));
 
-    // Also check for harmonics (half/double tempo)
+    // Build candidate tempos with harmonics
     let mut candidates = Vec::new();
     for (bpm, count) in peaks.iter().take(5) {
         candidates.push((*bpm, *count as f32));
@@ -366,22 +402,88 @@ fn estimate_tempo(
 
     grouped.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
 
-    let (best_bpm, confidence) = if let Some((best_bpm, best_weight)) = grouped.first() {
-        let total_weight: f32 = grouped.iter().map(|(_, w)| *w).sum();
+    // FOCUS-STAGE CROSS-CHECK (Rekordbox rb_hp_focus2.rs approach):
+    // Validate each candidate by how well onsets align to the grid at that tempo.
+    // This resolves half/double tempo ambiguity by preferring the tempo
+    // that gives the best grid alignment.
+    let mut scored_candidates = Vec::new();
+    for (bpm, hist_weight) in grouped.iter().take(5) {
+        let focus_score = focus_cross_check(onsets, *bpm);
+        // Combine histogram weight with focus alignment score
+        let combined = hist_weight * 0.5 + focus_score * 0.5;
+        scored_candidates.push((*bpm, combined));
+    }
+
+    scored_candidates.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
+
+    let (best_bpm, confidence) = if let Some((best_bpm, best_weight)) = scored_candidates.first() {
+        let total_weight: f32 = scored_candidates.iter().map(|(_, w)| *w).sum();
         let confidence = best_weight / total_weight;
         (*best_bpm, confidence.min(1.0))
     } else {
         (120.0, 0.1)
     };
 
+    // Apply legacy BPM reconciliation (octave rules)
+    let reconciled_bpm = reconcile_legacy_bpm(best_bpm);
+
     // If variable tempo mode, compute per-beat tempo estimates
     let beat_tempos = if variable_tempo {
-        Some(compute_beat_tempos(onsets, best_bpm, min_bpm, max_bpm))
+        Some(compute_beat_tempos(
+            onsets,
+            reconciled_bpm,
+            min_bpm,
+            max_bpm,
+        ))
     } else {
         None
     };
 
-    Ok((best_bpm, confidence, beat_tempos))
+    Ok((reconciled_bpm, confidence, beat_tempos))
+}
+
+/// Focus-stage cross-check (inspired by Rekordbox rb_hp_focus2.rs):
+/// Score how well onsets align to a regular grid at the given BPM.
+/// Returns a score 0.0-1.0 where 1.0 = perfect alignment.
+fn focus_cross_check(onsets: &[f64], bpm: f32) -> f32 {
+    if onsets.is_empty() {
+        return 0.0;
+    }
+
+    let beat_interval = 60.0 / bpm as f64;
+
+    // Try multiple potential first beat positions (first 5 onsets)
+    let mut best_score = 0.0;
+    for &first_beat in onsets.iter().take(5.min(onsets.len())) {
+        let mut aligned_count = 0;
+        let mut total_deviation = 0.0;
+
+        for &onset in onsets {
+            let beats_from_start = (onset - first_beat) / beat_interval;
+            if beats_from_start < 0.0 {
+                continue;
+            }
+            let nearest_beat = beats_from_start.round();
+            let deviation = (beats_from_start - nearest_beat).abs();
+            total_deviation += deviation;
+            if deviation < 0.15 {
+                // Within 15% of beat interval = aligned
+                aligned_count += 1;
+            }
+        }
+
+        if aligned_count > 0 {
+            let alignment_ratio = aligned_count as f32 / onsets.len() as f32;
+            let avg_deviation = total_deviation / onsets.len() as f64;
+            // Score: alignment ratio weighted by inverse deviation
+            let score = alignment_ratio * (1.0 - (avg_deviation as f32).min(1.0));
+            if score > best_score {
+                best_score = score;
+            }
+        }
+    }
+
+    best_score
 }
 
 /// Compute per-beat tempo estimates for variable tempo tracks (Rekordbox Dynamic mode)

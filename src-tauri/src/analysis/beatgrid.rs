@@ -1,6 +1,11 @@
 //! Beat grid generation and quantization (Rekordbox-compatible)
+//!
+//! Uses anchor-based beatgrid format like Rekordbox 7.2.19:
+//! - Anchors: (time_microseconds, bpm_centi, beat_number)
+//! - Variable tempo (Dynamic mode): anchor emitted on tempo change or drift >0.5ms
+//! - Constant tempo (Normal mode): single anchor + legacy BPM reconciliation
 
-use crate::analysis::types::{AnalysisHandle, AnalysisStage, BeatGrid, BeatGridBeat};
+use crate::analysis::types::{AnalysisHandle, AnalysisStage, BeatGrid, BeatGridBeat, GridAnchor};
 use crate::utils::error::{AppError, AppResult};
 
 /// Beat grid configuration
@@ -12,8 +17,10 @@ pub struct BeatGridConfig {
     pub downbeat_detection: bool,
     /// Variable tempo mode (like Rekordbox Dynamic mode)
     pub variable_tempo: bool,
-    /// Minimum tempo change threshold for variable tempo (BPM)
-    pub tempo_change_threshold: f32,
+    /// Minimum tempo change threshold for variable tempo (centi-BPM)
+    pub tempo_change_threshold_centi: u16,
+    /// Drift threshold for anchor emission (microseconds)
+    pub drift_threshold_us: i64,
 }
 
 impl Default for BeatGridConfig {
@@ -24,13 +31,14 @@ impl Default for BeatGridConfig {
             quantization_strength: 0.8,
             downbeat_detection: true,
             variable_tempo: false,
-            tempo_change_threshold: 2.0,
+            tempo_change_threshold_centi: 100, // 1.0 BPM in centi-BPM
+            drift_threshold_us: 500,           // 0.5ms in microseconds
         }
     }
 }
 
-/// Generate beat grid from onsets and BPM (Rekordbox-compatible)
-/// Returns BeatGrid with per-beat tempo information (like Rekordbox ANLZ PQTZ)
+/// Generate beat grid from onsets and BPM (Rekordbox-compatible anchor-based format)
+/// Returns BeatGrid with anchors: Vec<GridAnchor> where GridAnchor = (time_us, bpm_centi, beat_number)
 pub fn generate_beatgrid(
     onsets: &[f64],
     bpm: f32,
@@ -48,6 +56,7 @@ pub fn generate_beatgrid(
             time_signature: (4, 4),
             first_beat_offset: 0.0,
             beat_details: Vec::new(),
+            anchors: Vec::new(),
         });
     }
 
@@ -70,59 +79,46 @@ pub fn generate_beatgrid(
         ));
     }
 
-    if config.variable_tempo {
-        // Dynamic mode: estimate tempo per beat using local onset intervals
-        let beat_details = generate_variable_beatgrid(first_beat, onsets, config, handle)?;
-
-        handle.set_progress(0.7);
-
-        if handle.is_cancelled() {
-            return Err(AppError::Analysis(
-                crate::utils::error::AnalysisError::Cancelled,
-            ));
-        }
-
-        // Extract beats and downbeats from details
-        let beats: Vec<f64> = beat_details.iter().map(|b| b.time).collect();
-        let downbeats: Vec<f64> = beat_details
-            .iter()
-            .filter(|b| b.beat_number == 1)
-            .map(|b| b.time)
-            .collect();
-
-        handle.set_progress(0.9);
-
-        // Limit to max beats
-        let limited_beats: Vec<f64> = beats.into_iter().take(config.max_beats).collect();
-        let limited_downbeats: Vec<f64> =
-            downbeats.into_iter().take(config.max_beats / 4).collect();
-        let limited_details: Vec<BeatGridBeat> =
-            beat_details.into_iter().take(config.max_beats).collect();
-
-        handle.set_progress(1.0);
-
-        Ok(BeatGrid {
-            beats: limited_beats,
-            downbeats: limited_downbeats,
-            bpm,
-            time_signature: (4, 4),
-            first_beat_offset: first_beat,
-            beat_details: limited_details,
-        })
+    let (beats, downbeats, beat_details, anchors) = if config.variable_tempo {
+        // Dynamic mode: anchor-based variable tempo grid
+        generate_variable_beatgrid(first_beat, onsets, bpm, config, handle)?
     } else {
-        // Normal mode: constant tempo
-        generate_constant_beatgrid(onsets, bpm, first_beat, config, handle)
-    }
+        // Normal mode: constant tempo with legacy reconciliation
+        generate_constant_beatgrid(onsets, bpm, first_beat, config, handle)?
+    };
+
+    handle.set_progress(0.9);
+
+    // Limit to max beats
+    let limited_beats: Vec<f64> = beats.into_iter().take(config.max_beats).collect();
+    let limited_downbeats: Vec<f64> = downbeats.into_iter().take(config.max_beats / 4).collect();
+    let limited_details: Vec<BeatGridBeat> =
+        beat_details.into_iter().take(config.max_beats).collect();
+
+    handle.set_progress(1.0);
+
+    Ok(BeatGrid {
+        beats: limited_beats,
+        downbeats: limited_downbeats,
+        bpm,
+        time_signature: (4, 4),
+        first_beat_offset: first_beat,
+        beat_details: limited_details,
+        anchors,
+    })
 }
 
-/// Generate beatgrid with constant tempo (Normal mode)
+/// Result tuple for beatgrid generation
+type BeatGridResult = (Vec<f64>, Vec<f64>, Vec<BeatGridBeat>, Vec<GridAnchor>);
+
+/// Generate beatgrid with constant tempo (Normal mode) - single anchor
 fn generate_constant_beatgrid(
     onsets: &[f64],
     bpm: f32,
     first_beat: f64,
     config: &BeatGridConfig,
     handle: &AnalysisHandle,
-) -> AppResult<BeatGrid> {
+) -> AppResult<BeatGridResult> {
     let beat_interval = 60.0 / bpm as f64;
 
     // Generate regular beat grid
@@ -175,35 +171,27 @@ fn generate_constant_beatgrid(
         })
         .collect();
 
-    // Limit to max beats
-    let limited_beats: Vec<f64> = quantized_beats.into_iter().take(config.max_beats).collect();
-    let limited_downbeats: Vec<f64> = downbeats.into_iter().take(config.max_beats / 4).collect();
-    let limited_details: Vec<BeatGridBeat> =
-        beat_details.into_iter().take(config.max_beats).collect();
+    // Single anchor for constant tempo (time=0, bpm=centi, beat=1)
+    let anchors = vec![GridAnchor {
+        time_us: (first_beat * 1_000_000.0) as i64,
+        bpm_centi: tempo_centi,
+        beat_number: 1,
+    }];
 
-    handle.set_progress(1.0);
-
-    Ok(BeatGrid {
-        beats: limited_beats,
-        downbeats: limited_downbeats,
-        bpm,
-        time_signature: (4, 4),
-        first_beat_offset: first_beat,
-        beat_details: limited_details,
-    })
+    Ok((quantized_beats, downbeats, beat_details, anchors))
 }
 
 /// Generate beatgrid with variable tempo (Dynamic mode - like Rekordbox Dynamic)
+/// Emits anchors when tempo changes or drift exceeds threshold
 fn generate_variable_beatgrid(
     first_beat: f64,
     onsets: &[f64],
+    _initial_bpm: f32,
     config: &BeatGridConfig,
     handle: &AnalysisHandle,
-) -> AppResult<Vec<BeatGridBeat>> {
-    // Build a grid by finding the closest onset for each expected beat position
-    // and measuring local tempo between consecutive beats
-
+) -> AppResult<BeatGridResult> {
     let mut beat_details = Vec::new();
+    let mut anchors = Vec::new();
     let mut current_time = first_beat;
     let mut beat_index = 0;
     let max_time = onsets.last().copied().unwrap_or(first_beat + 300.0);
@@ -211,6 +199,16 @@ fn generate_variable_beatgrid(
     // Initial tempo estimate from first few onsets
     let mut current_bpm = estimate_local_tempo(onsets, first_beat, 0);
     let mut current_interval = 60.0 / current_bpm as f64;
+    let mut last_anchor_beat = 0usize;
+    let mut last_anchor_time_us = (first_beat * 1_000_000.0) as i64;
+    let mut last_anchor_bpm_centi = (current_bpm * 100.0).round() as u16;
+
+    // First anchor at first beat
+    anchors.push(GridAnchor {
+        time_us: last_anchor_time_us,
+        bpm_centi: last_anchor_bpm_centi,
+        beat_number: 1,
+    });
 
     while current_time < max_time && beat_index < config.max_beats {
         // Find closest onset to expected beat position
@@ -239,6 +237,33 @@ fn generate_variable_beatgrid(
             time: quantized_time,
         });
 
+        // Check if we need to emit a new anchor (Rekordbox Dynamic logic):
+        // 1. Tempo changed by more than threshold
+        // 2. Drift from extrapolated grid exceeds threshold
+        if beat_index > last_anchor_beat {
+            let tempo_diff = (tempo_centi as i32 - last_anchor_bpm_centi as i32).abs();
+            let expected_time_us = last_anchor_time_us
+                + ((beat_index - last_anchor_beat) as f64 * 60.0
+                    / (last_anchor_bpm_centi as f64 / 100.0)
+                    * 1_000_000.0) as i64;
+            let actual_time_us = (quantized_time * 1_000_000.0) as i64;
+            let drift_us = (actual_time_us - expected_time_us).abs();
+
+            if tempo_diff >= config.tempo_change_threshold_centi as i32
+                || drift_us >= config.drift_threshold_us
+            {
+                // Emit new anchor
+                anchors.push(GridAnchor {
+                    time_us: actual_time_us,
+                    bpm_centi: tempo_centi,
+                    beat_number: beat_index as u32 + 1, // 1-indexed beat number
+                });
+                last_anchor_beat = beat_index;
+                last_anchor_time_us = actual_time_us;
+                last_anchor_bpm_centi = tempo_centi;
+            }
+        }
+
         // Estimate next tempo from upcoming onsets
         if beat_index + 1 < config.max_beats {
             current_bpm = estimate_local_tempo(onsets, quantized_time, beat_index + 1);
@@ -255,7 +280,15 @@ fn generate_variable_beatgrid(
         }
     }
 
-    Ok(beat_details)
+    // Extract beats and downbeats from details
+    let beats: Vec<f64> = beat_details.iter().map(|b| b.time).collect();
+    let downbeats: Vec<f64> = beat_details
+        .iter()
+        .filter(|b| b.beat_number == 1)
+        .map(|b| b.time)
+        .collect();
+
+    Ok((beats, downbeats, beat_details, anchors))
 }
 
 /// Estimate local tempo around a given time position
@@ -406,6 +439,7 @@ pub fn quantize_beatgrid_to_grid(grid: &BeatGrid, beat_interval: f64) -> BeatGri
                 time: (b.time / beat_interval).round() * beat_interval,
             })
             .collect(),
+        anchors: grid.anchors.clone(),
     }
 }
 
@@ -414,14 +448,14 @@ mod tests {
     use super::*;
     use crate::analysis::types::AnalysisHandle;
 
-    /// Empty onsets must produce an empty grid, not a panic (old code path
-    /// reached `estimate_first_beat`'s `onsets[0]` only through the guarded branch).
+    /// Empty onsets must produce an empty grid, not a panic
     #[test]
     fn beatgrid_with_empty_onsets_is_empty() {
         let handle = AnalysisHandle::new(0);
         let grid = generate_beatgrid(&[], 128.0, &BeatGridConfig::default(), &handle).unwrap();
         assert!(grid.beats.is_empty());
         assert!(grid.downbeats.is_empty());
+        assert!(grid.anchors.is_empty());
     }
 
     /// A synthetic onset grid (beats every 0.5s) must not panic and must
@@ -438,5 +472,40 @@ mod tests {
             grid.downbeats.len()
         );
         assert!(grid.first_beat_offset < 1.0);
+        // Constant tempo should have exactly 1 anchor
+        assert_eq!(grid.anchors.len(), 1);
+        assert_eq!(grid.anchors[0].bpm_centi, 12000); // 120.00 * 100
+    }
+
+    /// Variable tempo mode should produce multiple anchors
+    #[test]
+    fn beatgrid_variable_tempo_produces_anchors() {
+        // Create onsets with tempo change: 120 BPM -> 140 BPM at 30s
+        let mut onsets = Vec::new();
+        // First 30 seconds at 120 BPM (0.5s intervals)
+        let mut t = 0.0;
+        while t < 30.0 {
+            onsets.push(t);
+            t += 0.5;
+        }
+        // Next 30 seconds at 140 BPM (~0.428s intervals)
+        while t < 60.0 {
+            onsets.push(t);
+            t += 60.0 / 140.0;
+        }
+
+        let config = BeatGridConfig {
+            variable_tempo: true,
+            ..Default::default()
+        };
+        let handle = AnalysisHandle::new(0);
+        let grid = generate_beatgrid(&onsets, 120.0, &config, &handle).unwrap();
+
+        // Should have multiple anchors due to tempo change
+        assert!(
+            grid.anchors.len() >= 2,
+            "expected multiple anchors, got {}",
+            grid.anchors.len()
+        );
     }
 }

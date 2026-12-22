@@ -11,7 +11,7 @@ pub mod worker;
 
 use crate::analysis::types::{AnalysisConfig, AnalysisJob, AnalysisProgress};
 use crate::analysis::worker::AnalysisWorker;
-use crate::library::repository::TrackRepository;
+use crate::library::repository::{GridRepository, TrackRepository};
 use crate::utils::error::{AnalysisError, AppError, AppResult};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -39,11 +39,12 @@ impl AnalysisManager {
         &mut self,
         threads: usize,
         tracks: Arc<TrackRepository>,
+        grids: Arc<GridRepository>,
     ) -> AppResult<mpsc::UnboundedReceiver<AnalysisProgress>> {
         let (tx, rx) = mpsc::unbounded_channel();
         self.progress_tx = Some(tx.clone());
 
-        let worker = AnalysisWorker::new(tx, self.config.clone(), threads, tracks)?;
+        let worker = AnalysisWorker::new(tx, self.config.clone(), threads, tracks, grids)?;
         *self.worker.lock().unwrap() = Some(worker);
 
         Ok(rx)
@@ -145,9 +146,10 @@ impl AnalysisManager {
 pub fn init_analysis(app: &tauri::App, threads: usize, config: AnalysisConfig) -> AppResult<()> {
     let library = app.state::<crate::library::Library>();
     let tracks = library.tracks();
+    let grids = library.grids();
 
     let mut manager = AnalysisManager::new(config);
-    let rx = manager.init(threads, tracks)?;
+    let rx = manager.init(threads, tracks, grids)?;
 
     // Forward progress events to the frontend via Tauri events
     let app_handle = app.handle().clone();

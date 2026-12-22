@@ -1,4 +1,6 @@
+pub mod buffer;
 pub mod decoder;
+pub mod mixer;
 pub mod preview;
 pub mod types;
 pub mod utils;
@@ -9,7 +11,9 @@ pub mod utils;
 use crate::utils::error::AppError;
 
 // Re-export public API
+pub use buffer::{AudioRingBuffer, RingBufferHandle};
 pub use decoder::{decode_file, decode_for_analysis};
+pub use mixer::{AtomicVolume, PreviewMixer, SoftClipper};
 pub use preview::PreviewPlayer;
 pub use types::{AudioConfig, AudioDevice, DecodedTrack, PreviewHandle};
 pub use utils::{convert_to_mono, convert_to_mono_general, resample_audio, verify_audio_file};

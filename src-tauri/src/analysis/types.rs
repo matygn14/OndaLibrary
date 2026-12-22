@@ -63,6 +63,19 @@ pub struct BeatGridBeat {
     pub time: f64,
 }
 
+/// Anchor for variable tempo beatgrid (Rekordbox Dynamic mode compatible)
+/// Each anchor represents a tempo segment: (time_microseconds, bpm_centi, beat_number)
+/// Matches Rekordbox's grid anchor format from rb_hp_focus.rs / model.rs
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GridAnchor {
+    /// Anchor time in microseconds (integer for precision)
+    pub time_us: i64,
+    /// Tempo in centi-BPM (BPM * 100) - Rekordbox format
+    pub bpm_centi: u16,
+    /// Beat number (1-indexed, matches Rekordbox beat_number in anchor)
+    pub beat_number: u32,
+}
+
 /// Beat grid with beats and downbeats (Rekordbox-compatible)
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BeatGrid {
@@ -79,6 +92,10 @@ pub struct BeatGrid {
     /// Per-beat tempo details (for variable tempo / Dynamic mode)
     #[serde(default)]
     pub beat_details: Vec<BeatGridBeat>,
+    /// Anchor-based tempo segments (Rekordbox Dynamic mode format)
+    /// Empty for constant tempo, populated for variable tempo
+    #[serde(default)]
+    pub anchors: Vec<GridAnchor>,
 }
 
 /// Analysis progress for UI updates
