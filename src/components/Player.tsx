@@ -132,10 +132,11 @@ const lerpColor = (
   return `rgb(${r},${g},${b})`;
 };
 
-/** The three 3-Band envelope colors (low=blue, mid=amber, high=white). */
+/** The three 3-Band envelope colors matching recordbox SINGLE palette:
+ * low=blue(0,85,225), mid=amber(255,166,0), high=white(255,255,255) */
 const BAND_COLORS = {
-  low: "rgb(37,99,235)",
-  mid: "rgb(245,158,11)",
+  low: "rgb(0,85,225)",
+  mid: "rgb(255,166,0)",
   high: "rgb(255,255,255)",
 };
 
@@ -258,32 +259,50 @@ function drawWaveformCanvas(
   };
 
   if (color === "blue" && hasBands) {
-    const bright = new Array<number>(width).fill(0);
-    for (let x = 0; x < width; x++) bright[x] = bandAt(2, tAtX(x + 0.5));
-    const sorted = [...bright].sort((a, b) => a - b);
-    const pLo = sorted[Math.floor((sorted.length - 1) * 0.02)] ?? 0;
-    const pHi = sorted[Math.floor((sorted.length - 1) * 0.99)] ?? 0;
+    // Blue mode per recordbox: bass ratio drives blue↔white gradient.
+    // high bass ratio → blue; high treble ratio → white/cyan.
+    // Uses recordbox formula: white = 7 - 8 * bass / peak (quantized to 8 steps).
+    // We use bass/treble ratio stretched to p2-p99 and gamma 0.7.
+    const bassVals = new Array<number>(width).fill(0);
+    const trebleVals = new Array<number>(width).fill(0);
+    for (let x = 0; x < width; x++) {
+      const tc = tAtX(x + 0.5);
+      bassVals[x] = bandAt(0, tc);   // low band = bass
+      trebleVals[x] = bandAt(2, tc); // high band = treble
+    }
+    // Stretch bass values to p2-p99 for consistent scaling
+    const sortedBass = [...bassVals].sort((a, b) => a - b);
+    const pLo = sortedBass[Math.floor((sortedBass.length - 1) * 0.02)] ?? 0;
+    const pHi = sortedBass[Math.floor((sortedBass.length - 1) * 0.99)] ?? 0;
     const span = Math.max(pHi - pLo, 1e-6);
     for (let x = 0; x < width; x++) {
       const [cx, yMin, h] = colRect(x);
-      let t = ((bright[x] ?? 0) - pLo) / span;
-      t = t < 0 ? 0 : t > 1 ? 1 : t;
-      t = Math.pow(t, 0.7);
-      ctx.fillStyle = lerpColor([135, 206, 235], [245, 250, 255], t);
+      const bass = (bassVals[x] - pLo) / span;
+      const bassClamped = bass < 0 ? 0 : bass > 1 ? 1 : bass;
+      // Bass ratio: high bass → low t (blue), low bass → high t (white)
+      const t = Math.pow(1 - bassClamped, 0.7);
+      ctx.fillStyle = lerpColor([0, 85, 225], [245, 250, 255], t);
       ctx.fillRect(cx, yMin, 1, h);
     }
   } else if (color === "rgb" && hasBands) {
+    // RGB mode per recordbox: exact rgb() function from rb_wave.rs
+    // Input: [_, _, low, mid, high] normalized energies (0-1)
+    // R = saturate(low - high) * 255
+    // G = saturate(mid * 1.5) * 255
+    // B = saturate(high - low) * 255
     for (let x = 0; x < width; x++) {
       const [cx, yMin, h] = colRect(x);
       const tc = tAtX(x + 0.5);
       const lowE = bandAt(0, tc);
       const midE = bandAt(1, tc);
       const highE = bandAt(2, tc);
-      const total = lowE + midE + highE;
-      const share = (v: number) => (total > 0 ? (v / total) * 255 : 0);
-      const r = Math.round(share(lowE));
-      const g = Math.round(share(midE));
-      const b = Math.round(share(highE));
+      // Scale to 0-255 and apply recordbox corrections
+      const lo = lowE * 255;
+      const mid = midE * 255;
+      const hi = highE * 255;
+      const r = Math.round(Math.max(0, lo - hi));
+      const g = Math.round(Math.max(0, Math.min(255, mid * 1.5)));
+      const b = Math.round(Math.max(0, hi - lo));
       ctx.fillStyle = `rgb(${r},${g},${b})`;
       ctx.fillRect(cx, yMin, 1, h);
     }

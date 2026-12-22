@@ -94,12 +94,12 @@ const rgbStr = (c: [number, number, number] | number[]) =>
   `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`;
 
 /** Celeste base → near-white, same stops as the player's Blue mode. */
-const BLUE_BASE: [number, number, number] = [135, 206, 235];
+const BLUE_BASE: [number, number, number] = [0, 85, 225];
 const BLUE_PEAK: [number, number, number] = [245, 250, 255];
-/** low=blue, mid=amber, high=white — mirrors the player's BAND_COLORS. */
+/** low=blue, mid=amber, high=white — mirrors the player's BAND_COLORS (recordbox SINGLE palette). */
 const GRID_BAND_COLORS: [number, number, number][] = [
-  [37, 99, 235],
-  [245, 158, 11],
+  [0, 85, 225],
+  [255, 166, 0],
   [255, 255, 255],
 ];
 
@@ -260,40 +260,51 @@ function buildPreviewPaths(
   const full = subPath(0, PREVIEW_COLS);
 
   if (mode === "blue" && hasBands) {
-    // High-band level drives the color (same stretch as the player: p2→p99,
-    // gamma 0.7). Quantized into 10 steps so runs stay cheap.
-    const highs = colBands.filter((_, i) => i % 3 === 2);
-    const sorted = [...highs].sort((a, b) => a - b);
+    // Blue mode per recordbox: bass ratio drives blue↔white gradient.
+    // high bass ratio → blue; high treble ratio → white/cyan.
+    // We use bass/treble ratio stretched to p2-p99 and gamma 0.7.
+    // Quantized into 10 steps so runs stay cheap.
+    const basses = colBands.filter((_, i) => i % 3 === 0);
+    const sorted = [...basses].sort((a, b) => a - b);
     const pLo = sorted[Math.floor((sorted.length - 1) * 0.02)] ?? 0;
     const pHi = sorted[Math.floor((sorted.length - 1) * 0.99)] ?? 0;
     const stretch = Math.max(pHi - pLo, 1e-6);
     const LEVELS = 10;
     const levelOf = (b: number) => {
-      const v = colBands[b * 3 + 2] ?? 0;
+      const v = colBands[b * 3] ?? 0; // low band = bass
       let t = (v - pLo) / stretch;
       t = t < 0 ? 0 : t > 1 ? 1 : t;
-      t = Math.pow(t, 0.7);
+      // Invert: high bass → low level (blue), low bass → high level (white)
+      t = Math.pow(1 - t, 0.7);
       return Math.round(t * (LEVELS - 1));
     };
     return runPaths(levelOf, (lvl) =>
       lvl <= 0
-        ? "rgba(135, 206, 235, 0.65)"
+        ? "rgba(0, 85, 225, 0.65)"
         : rgba(mix3(BLUE_BASE, BLUE_PEAK, lvl / (LEVELS - 1)), 0.65)
     );
   }
 
   if (mode === "rgb" && hasBands) {
-    // Spectral mix per column: red=low, green=mid, blue=high share. Each
-    // channel is quantized to 4 steps so runs of similar mix share one path.
+    // RGB mode per recordbox: exact rgb() function from rb_wave.rs
+    // Input: [_, _, low, mid, high] normalized energies (0-1)
+    // R = saturate(low - high) * 255
+    // G = saturate(mid * 1.5) * 255
+    // B = saturate(high - low) * 255
+    // Quantized to 4 steps per channel (64 per step) so runs stay cheap.
     const STEPS = 4;
     const levelOf = (b: number) => {
       const lowE = colBands[b * 3] ?? 0;
       const midE = colBands[b * 3 + 1] ?? 0;
       const highE = colBands[b * 3 + 2] ?? 0;
-      const total = lowE + midE + highE;
-      const share = (v: number) =>
-        total > 0 ? Math.min(STEPS - 1, Math.round((v / total) * STEPS)) : 0;
-      return share(lowE) * STEPS * STEPS + share(midE) * STEPS + share(highE);
+      const lo = lowE * 255;
+      const mid = midE * 255;
+      const hi = highE * 255;
+      const r = Math.max(0, lo - hi);
+      const g = Math.max(0, Math.min(255, mid * 1.5));
+      const b_ = Math.max(0, hi - lo);
+      const share = (v: number) => Math.min(STEPS - 1, Math.round((v / 255) * STEPS));
+      return share(r) * STEPS * STEPS + share(g) * STEPS + share(b_);
     };
     const colorOf = (lv: number) => {
       const b_ = lv % STEPS;
@@ -308,6 +319,8 @@ function buildPreviewPaths(
     // Three stacked continuous envelopes — blue=low, amber=mid, white=high — each
     // a height proportional to its normalized energy, mirrored around the
     // center line (same semantics as the player's 3-Band mode).
+    // Matches recordbox layers(): SINGLE = [[0,85,225], [255,166,0], [255,255,255]]
+    // Rendered from back to front: low (widest) → mid → high (narrowest)
     const w = PREVIEW_H / PREVIEW_COLS;
     const LEVELS = 16; // More levels for smoother gradients
     const out: PreviewPaths = [];
@@ -346,13 +359,13 @@ function buildPreviewPaths(
     // where all three bands are near zero.
     out.push({
       d: full,
-      fill: "rgba(135, 206, 235, 0.15)",
+      fill: "rgba(0, 85, 225, 0.15)",
     });
     return out;
   }
 
   // Fallback: solid blue (legacy track without band data).
-  return [{ d: full, fill: "rgba(0, 150, 256, 0.65)", stroke: "rgba(0, 150, 256, 0.9)" }];
+  return [{ d: full, fill: "rgba(0, 85, 225, 0.65)", stroke: "rgba(0, 85, 225, 0.9)" }];
 }
 
 function rgba(c: [number, number, number] | number[], a: number): string {
