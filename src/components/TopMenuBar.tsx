@@ -122,13 +122,13 @@ export default function TopMenuBar({ onAction }: TopMenuBarProps) {
       case "ArrowDown":
         e.preventDefault();
         if (validIndex < validItems.length - 1) {
-          setFocusedIndex(validItems[validIndex + 1].index);
+          setFocusedIndex(validItems[validIndex + 1]!.index);
         }
         break;
       case "ArrowUp":
         e.preventDefault();
         if (validIndex > 0) {
-          setFocusedIndex(validItems[validIndex - 1].index);
+          setFocusedIndex(validItems[validIndex - 1]!.index);
         }
         break;
       case "ArrowRight":

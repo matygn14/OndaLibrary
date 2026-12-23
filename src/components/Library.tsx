@@ -172,8 +172,8 @@ function buildPreviewPaths(
     const mn = data[i * 2] ?? 0;
     const mx = data[i * 2 + 1] ?? 0;
     const b = Math.min(PREVIEW_COLS - 1, Math.floor((i * PREVIEW_COLS) / nW));
-    if (mn < barMin[b]) barMin[b] = mn;
-    if (mx > barMax[b]) barMax[b] = mx;
+    if (mn < (barMin[b] ?? 0)) barMin[b] = mn;
+    if (mx > (barMax[b] ?? 0)) barMax[b] = mx;
   }
   let lo = 0;
   let hi = 0;
@@ -195,15 +195,18 @@ function buildPreviewPaths(
         PREVIEW_COLS - 1,
         Math.floor((i * PREVIEW_COLS) / be.buckets)
       );
-      colBands[b * 3] += be.data[i * 3] ?? 0;
-      colBands[b * 3 + 1] += be.data[i * 3 + 1] ?? 0;
-      colBands[b * 3 + 2] += be.data[i * 3 + 2] ?? 0;
-      counts[b] += 1;
+      colBands[b * 3] = (colBands[b * 3] ?? 0) + (be.data[i * 3] ?? 0);
+      colBands[b * 3 + 1] =
+        (colBands[b * 3 + 1] ?? 0) + (be.data[i * 3 + 1] ?? 0);
+      colBands[b * 3 + 2] =
+        (colBands[b * 3 + 2] ?? 0) + (be.data[i * 3 + 2] ?? 0);
+      counts[b] = (counts[b] ?? 0) + 1;
     }
     for (let b = 0; b < PREVIEW_COLS; b++) {
-      if (counts[b] > 0) {
+      const c = counts[b] ?? 0;
+      if (c > 0) {
         for (let k = 0; k < 3; k++) {
-          colBands[b * 3 + k] = (colBands[b * 3 + k] ?? 0) / counts[b];
+          colBands[b * 3 + k] = (colBands[b * 3 + k] ?? 0) / c;
         }
       }
     }
@@ -341,7 +344,7 @@ function buildPreviewPaths(
     const LEVELS = 16; // More levels for smoother gradients
     const out: PreviewPaths = [];
     for (let band = 0; band < 3; band++) {
-      const color = rgbStr(GRID_BAND_COLORS[band]);
+      const color = rgbStr(GRID_BAND_COLORS[band]!);
       // Group consecutive columns by quantized level (same as blue/rgb modes)
       const levelOf = (b: number) => {
         const e = colBands[b * 3 + band] ?? 0;

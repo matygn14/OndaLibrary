@@ -90,7 +90,7 @@ function normalizeKey(
   const code = /^(\d+)([AB])$/i.exec(k);
   if (code) {
     const cnum = code[1];
-    const letter = code[2].toUpperCase();
+    const letter = code[2]!.toUpperCase();
     const camelot = `${cnum}${letter}`;
     const std = KEY_TO_STANDARD[camelot];
     if (std) {
@@ -102,7 +102,7 @@ function normalizeKey(
   // Note name, possibly with a minor-mode suffix ("A", "C#", "Gm").
   const noteMatch = /^(C#|G#|A#|D#|F#|C|D|E|F|G|A|B)\s*(m?)$/i.exec(k);
   if (noteMatch) {
-    const note = noteMatch[1];
+    const note = noteMatch[1]!;
     const minor =
       preIsMinor !== undefined ? preIsMinor : noteMatch[2] != null && noteMatch[2] !== "";
     const keyName = minor ? `${note}m` : note;

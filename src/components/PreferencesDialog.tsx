@@ -115,8 +115,8 @@ export default function PreferencesDialog({
 }: PreferencesDialogProps) {
   const [settings, setSettings] = useState<AppConfig | null>(null);
   const [devices, setDevices] = useState<AudioDevice[]>([]);
-  const [main, setMain] = useState(MAIN_CATS[0].id);
-  const [sub, setSub] = useState(MAIN_CATS[0].subs[0].id);
+  const [main, setMain] = useState(MAIN_CATS[0]!.id);
+  const [sub, setSub] = useState(MAIN_CATS[0]!.subs[0]!.id);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const loadedRef = useRef(false);
@@ -187,7 +187,7 @@ export default function PreferencesDialog({
 
   if (!open) return null;
 
-  const activeCat = MAIN_CATS.find((c) => c.id === main) ?? MAIN_CATS[0];
+  const activeCat = MAIN_CATS.find((c) => c.id === main) ?? MAIN_CATS[0]!;
 
   const panel = (cfg: AppConfig): ReactNode => {
     switch (sub) {
