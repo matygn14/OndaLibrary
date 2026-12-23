@@ -416,6 +416,9 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
   const zoomPanningRef = useRef(false);
   const zoomPanRef = useRef<{ x: number; target: number; id: number } | null>(null);
   const lastPanSeekRef = useRef(0);
+  // Panning moves 4× slower than the cursor so the slide feels controlled
+  // instead of zooming through the track.
+  const ZOOM_PAN_SENSITIVITY = 0.25;
 
   // Load track data when trackId or trackData changes
   const loadTrack = useCallback(async (id?: number, trackData?: TrackWithAnalysis) => {
@@ -733,10 +736,17 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
     (e: React.PointerEvent<HTMLDivElement>) => {
       const pan = zoomPanRef.current;
       if (!pan || e.pointerId !== pan.id) return;
+      // Incremental delta since the last move (not absolute from the
+      // pointer-down): accumulating an absolute dx against a clamped
+      // target drifts, and reversing the drag direction can stall.
       const dx = e.clientX - pan.x;
+      pan.x = e.clientX;
       const target = Math.max(
         0,
-        Math.min(Math.round(pan.target - dx * zoomSecsPerPx() * 1000), durationMs)
+        Math.min(
+          Math.round(pan.target - dx * ZOOM_PAN_SENSITIVITY * zoomSecsPerPx() * 1000),
+          durationMs
+        )
       );
       pan.target = target;
       setPositionMs(target);
@@ -778,6 +788,10 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
     if (!playing || !track) return;
 
     const interval = setInterval(async () => {
+      // While panning the zoomed view, the drag owns the position (the
+      // engine seek is throttled ~30 fps and lags it); don't let the
+      // stale engine position overwrite the view.
+      if (zoomPanningRef.current) return;
       try {
         const pos = await invoke<number | null>('preview_position');
         if (pos !== null) {
