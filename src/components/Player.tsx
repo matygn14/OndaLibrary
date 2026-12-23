@@ -397,6 +397,12 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
   const zoomWaveformCanvasRef = useRef<HTMLCanvasElement>(null);
   const waveformRef = useRef<HTMLDivElement>(null);
   const zoomWaveformRef = useRef<HTMLDivElement>(null);
+  // Scrub state for the full-width waveform: holding the button and moving
+  // the pointer drags the playhead along the waveform (live-seeks while
+  // playing). Engine seeks are throttled (~30 fps) since they cross IPC.
+  const [scrubbing, setScrubbing] = useState(false);
+  const scrubbingRef = useRef(false);
+  const lastScrubSeekRef = useRef(0);
   // Seconds of track shown across the full width of the zoomed canvas.
   const ZOOM_WINDOW_SECS = 20;
 
@@ -594,6 +600,76 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
     }
   };
 
+  const durationMs = track?.track?.duration_ms ?? 0;
+
+  /** Convert a pointer x within the full-width waveform to a clamped ms. */
+  const positionAtPointer = useCallback(
+    (clientX: number, el: HTMLElement): number => {
+      const rect = el.getBoundingClientRect();
+      const frac = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+      return Math.max(0, Math.min(Math.round(frac * durationMs), durationMs));
+    },
+    [durationMs]
+  );
+
+  /**
+   * Seek the player to `ms`. Always moves the UI playhead; when playing,
+   * also live-seeks the audio engine. Engine seeks during a drag are
+   * throttled (~30 fps) so rapid pointer events don't flood IPC — pass
+   * `commit=false` from the move handler to only update the UI.
+   */
+  const scrubTo = useCallback(
+    (ms: number, commit: boolean) => {
+      setPositionMs(ms);
+      if (commit && playing) {
+        const now = performance.now();
+        if (now - lastScrubSeekRef.current > 30) {
+          lastScrubSeekRef.current = now;
+          invoke('preview_seek', { positionMs: ms });
+        }
+      }
+    },
+    [playing]
+  );
+
+  const handleWaveformPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!track || durationMs <= 0) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      scrubbingRef.current = true;
+      setScrubbing(true);
+      lastScrubSeekRef.current = 0;
+      scrubTo(positionAtPointer(e.clientX, e.currentTarget), true);
+    },
+    [track, durationMs, positionAtPointer, scrubTo]
+  );
+
+  const handleWaveformPointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!scrubbingRef.current) return;
+      scrubTo(positionAtPointer(e.clientX, e.currentTarget), false);
+    },
+    [positionAtPointer, scrubTo]
+  );
+
+  const endScrub = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!scrubbingRef.current) return;
+      scrubbingRef.current = false;
+      setScrubbing(false);
+      // Release the pointer capture so the waveform can be reused cleanly.
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        /* already released */
+      }
+      // Commit the final position to the engine (unthrottled) so playback
+      // lands exactly where the pointer was released.
+      scrubTo(positionAtPointer(e.clientX, e.currentTarget), true);
+    },
+    [positionAtPointer, scrubTo]
+  );
+
   // Sync position from audio engine periodically
   useEffect(() => {
     if (!playing || !track) return;
@@ -676,7 +752,6 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
     transporte: "Transporte",
   };
 
-  const durationMs = track?.track?.duration_ms ?? 0;
   const remainingMs = Math.max(0, durationMs - positionMs);
   const keyNorm = normalizeKey(
     track?.analysis?.key ?? track?.track?.key ?? null,
@@ -727,7 +802,15 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
         <span className="player-counter player-counter-remaining">{fmtRemaining(remainingMs)}</span>
       </div>
 
-      <div className="player-waveform player-waveform-full" ref={waveformRef}>
+      <div
+        className={`player-waveform player-waveform-full${scrubbing ? " scrubbing" : ""}`}
+        ref={waveformRef}
+        onPointerDown={handleWaveformPointerDown}
+        onPointerMove={handleWaveformPointerMove}
+        onPointerUp={endScrub}
+        onPointerCancel={endScrub}
+        onLostPointerCapture={endScrub}
+      >
         <canvas
           ref={waveformCanvasRef}
           className="player-waveform-canvas"

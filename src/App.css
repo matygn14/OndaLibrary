@@ -222,6 +222,15 @@ body {
 .player-waveform-full {
   flex: 0 0 calc(var(--ui-text-size) * 2.86);
   min-height: calc(var(--ui-text-size) * 2.86);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+
+/* While click-dragging on the full waveform (scrubbing), hide the
+   pointer so it doesn't fight the playhead, and keep captures working. */
+.player-waveform-full.scrubbing {
+  cursor: ew-resize;
 }
 
 /* Zoomed, centered-playhead waveform — the prominent, taller view. */
