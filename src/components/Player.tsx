@@ -406,8 +406,16 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
   // Zoomed waveform window: seconds of track shown across the zoomed
   // canvas width. Starts at the classic 20s centered-playhead view; the
   // user changes it with the +/− buttons or the mouse wheel (zoom stays
-  // centered on the playhead — only the window size changes).
+  // centered on the view — only the window size changes).
   const [zoomWindowSecs, setZoomWindowSecs] = useState(20);
+  // Panning state for the zoomed waveform: holding the button and moving
+  // the pointer left/right slides the view (content scrolls, the marker
+  // stays centered) — a scrub, just like the full-width strip. Engine
+  // seeks are throttled (~30 fps) since they cross IPC.
+  const [zoomPanning, setZoomPanning] = useState(false);
+  const zoomPanningRef = useRef(false);
+  const zoomPanRef = useRef<{ x: number; target: number; id: number } | null>(null);
+  const lastPanSeekRef = useRef(0);
 
   // Load track data when trackId or trackData changes
   const loadTrack = useCallback(async (id?: number, trackData?: TrackWithAnalysis) => {
@@ -696,6 +704,75 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
     [changeZoom]
   );
 
+  /** Seconds of track visible per pixel in the zoomed canvas, computed
+   * from the live element width (so resize keeps the slide rate right). */
+  const zoomSecsPerPx = useCallback(() => {
+    const width = Math.max(1, zoomWaveformRef.current?.clientWidth ?? 1);
+    return zoomWindowSecs / width;
+  }, [zoomWindowSecs]);
+
+  // Slide the zoomed view by dragging horizontally on the zoomed waveform.
+  // Grab metaphor: the waveform feature under the cursor stays under it as
+  // you drag, so the content slides toward the drag direction (dragging
+  // right shows earlier content, dragging left shows later content) while
+  // the playhead marker stays centered. Same seek model as the full-width
+  // strip: pointer-up commits, moves update the UI live.
+  const handleZoomPanDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.button !== 0 || !track || durationMs <= 0) return;
+      zoomPanRef.current = { x: e.clientX, target: positionMs, id: e.pointerId };
+      zoomPanningRef.current = true;
+      setZoomPanning(true);
+      lastPanSeekRef.current = 0;
+      e.currentTarget.setPointerCapture(e.pointerId);
+    },
+    [track, durationMs, positionMs]
+  );
+
+  const handleZoomPanMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      const pan = zoomPanRef.current;
+      if (!pan || e.pointerId !== pan.id) return;
+      const dx = e.clientX - pan.x;
+      const target = Math.max(
+        0,
+        Math.min(Math.round(pan.target - dx * zoomSecsPerPx() * 1000), durationMs)
+      );
+      pan.target = target;
+      setPositionMs(target);
+      if (playing) {
+        // Throttle engine seeks (~30 fps) since they cross IPC; the view
+        // updates live either way.
+        const now = performance.now();
+        if (now - lastPanSeekRef.current > 30) {
+          lastPanSeekRef.current = now;
+          invoke('preview_seek', { positionMs: target });
+        }
+      }
+    },
+    [durationMs, playing, zoomSecsPerPx]
+  );
+
+  const endZoomPan = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      const pan = zoomPanRef.current;
+      if (!pan || e.pointerId !== pan.id) return;
+      zoomPanRef.current = null;
+      zoomPanningRef.current = false;
+      setZoomPanning(false);
+      // Release the pointer capture so the waveform can be reused cleanly.
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        /* already released */
+      }
+      // Commit the final position to the engine (unthrottled) so playback
+      // lands exactly where the pointer was released.
+      if (playing) invoke('preview_seek', { positionMs: pan.target });
+    },
+    [playing]
+  );
+
   // Sync position from audio engine periodically
   useEffect(() => {
     if (!playing || !track) return;
@@ -751,7 +828,7 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
 
   // Draw the zoomed waveform: a user-controlled window centered on the
   // playhead, so the marker stays at the horizontal center while the track
-  // scrolls left as playback advances.
+  // scrolls left as playback advances (or as the user scrubs the view).
   useEffect(() => {
     const canvas = zoomWaveformCanvasRef.current;
     if (!canvas || !waveform || waveform.buckets === 0 || waveform.data.length === 0) return;
@@ -879,9 +956,14 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
       </div>
 
       <div
-        className="player-waveform player-waveform-zoom"
+        className={`player-waveform player-waveform-zoom${zoomPanning ? " panning" : ""}`}
         ref={zoomWaveformRef}
         onWheel={handleZoomWheel}
+        onPointerDown={handleZoomPanDown}
+        onPointerMove={handleZoomPanMove}
+        onPointerUp={endZoomPan}
+        onPointerCancel={endZoomPan}
+        onLostPointerCapture={endZoomPan}
       >
         <canvas
           ref={zoomWaveformCanvasRef}
@@ -891,7 +973,7 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
         {/* Centered playhead marker — content scrolls, marker stays put. */}
         <div className="player-zoom-playhead" aria-hidden="true" />
         {/* User-controlled zoom: wheel over the waveform, or ± buttons. */}
-        <div className="player-zoom-controls">
+        <div className="player-zoom-controls" onPointerDown={(e) => e.stopPropagation()}>
           <button
             type="button"
             className="player-zoom-btn"
