@@ -136,6 +136,8 @@ pub struct AnalysisConfig {
     pub min_bpm: f32,
     pub max_bpm: f32,
     pub default_bpm: f32,
+    /// Adaptive onset threshold as a sigma multiplier: the flux onset cutoff
+    /// is `mean + onset_threshold * std` of the clip's spectral-flux curve.
     pub onset_threshold: f32,
     pub loudness_target_lufs: f32,
     pub beatgrid_min_beats: usize,
@@ -152,7 +154,9 @@ impl Default for AnalysisConfig {
             min_bpm: 60.0,
             max_bpm: 200.0,
             default_bpm: 120.0,
-            onset_threshold: 0.3,
+            // Adaptive onset threshold as a sigma multiplier (threshold =
+            // mean + k*std of the spectral-flux curve).
+            onset_threshold: 2.5,
             loudness_target_lufs: -14.0,
             beatgrid_min_beats: 4,
             beatgrid_max_beats: 1024,

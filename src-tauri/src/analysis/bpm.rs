@@ -32,7 +32,9 @@ impl Default for BpmConfig {
             min_bpm: 60.0,
             max_bpm: 200.0,
             default_bpm: 120.0,
-            onset_threshold: 0.3,
+            // Adaptive onset threshold expressed as a sigma multiplier over the
+            // clip's spectral-flux distribution (threshold = mean + k*std).
+            onset_threshold: 2.5,
             sample_rate: 48000,
             variable_tempo: false,
             exact_tempo_detection: false,
@@ -69,15 +71,15 @@ pub fn detect_bpm_detailed_from_audio(
     handle: &AnalysisHandle,
 ) -> AppResult<BpmResult> {
     // Exact tempo detection tolerates sparse onsets (breakdowns without
-    // beats), so lower the minimum flux threshold slightly.
-    let onset_threshold = if config.exact_tempo_detection {
+    // beats), so use a more permissive sigma multiplier (more onsets).
+    let sigma_mult = if config.exact_tempo_detection {
         (config.onset_threshold * 0.7).max(0.1)
     } else {
         config.onset_threshold
     };
 
     // Compute onsets using spectral flux
-    let onsets = compute_onsets(mono, sample_rate, onset_threshold)?;
+    let onsets = compute_onsets(mono, sample_rate, sigma_mult)?;
 
     handle.set_progress(0.6);
     handle.set_stage(AnalysisStage::EstimatingTempo);
@@ -104,8 +106,14 @@ pub fn detect_bpm_detailed_from_audio(
     })
 }
 
-/// Compute onsets using spectral flux with band filtering (Rekordbox-style)
-fn compute_onsets(audio: &[f32], sample_rate: u32, threshold: f32) -> AppResult<Vec<f64>> {
+/// Compute onsets using spectral flux with band filtering (Rekordbox-style).
+///
+/// The onset threshold is adaptive: it is derived from the spectral-flux
+/// distribution of this specific clip as `mean + sigma_mult * std`. Flux
+/// magnitudes scale with loudness/format, so a fixed absolute threshold
+/// (the old 0.3) is far too low on real audio and floods the onset list with
+/// spurious ~100ms-spaced peaks, which corrupts tempo estimation.
+fn compute_onsets(audio: &[f32], sample_rate: u32, sigma_mult: f32) -> AppResult<Vec<f64>> {
     use rustfft::{FftPlanner, num_complex::Complex};
 
     let hop_size = 512;
@@ -163,6 +171,29 @@ fn compute_onsets(audio: &[f32], sample_rate: u32, threshold: f32) -> AppResult<
 
         flux.push(frame_flux);
     }
+
+    // Adaptive onset threshold: mean + sigma_mult * std of the flux curve.
+    // Flux magnitude varies with loudness/format, so a fixed absolute value
+    // misbehaves; a sigma offset relative to this clip's own distribution
+    // reliably isolates true beats.
+    let flux_values: Vec<f32> = flux
+        .iter()
+        .filter(|v| v.is_finite() && **v >= 0.0)
+        .copied()
+        .collect();
+    let threshold = if flux_values.len() >= 4 {
+        let n = flux_values.len() as f32;
+        let mean = flux_values.iter().sum::<f32>() / n;
+        let var = flux_values
+            .iter()
+            .map(|v| (*v - mean) * (*v - mean))
+            .sum::<f32>()
+            / n;
+        let std = var.sqrt();
+        (mean + sigma_mult * std).max(1e-6)
+    } else {
+        return Ok(vec![]);
+    };
 
     // Find peaks in flux (onset candidates)
     let mut onsets = Vec::new();
@@ -252,10 +283,16 @@ fn estimate_tempo(
 
     let mut histogram = vec![0u32; bin_count];
     for &ioi in &iois {
-        let bin = ((ioi - min_ioi) / bin_width).floor() as usize;
-        if bin < bin_count {
-            histogram[bin] += 1;
+        // Skip intervals outside the [min_ioi, max_ioi] window: sub-min_ioi
+        // intervals correspond to tempos faster than max_bpm and must not
+        // saturate into bin 0 (a Rust `as usize` on a negative floor does
+        // exactly that), which would corrupt the peak at the histogram's
+        // low-IOI / high-BPM edge.
+        if ioi < min_ioi || ioi >= max_ioi {
+            continue;
         }
+        let bin = (((ioi - min_ioi) / bin_width).floor() as usize).min(bin_count - 1);
+        histogram[bin] += 1;
     }
 
     // Find peaks in histogram
