@@ -262,6 +262,44 @@ body {
   pointer-events: none;
 }
 
+/* Zoom controls for the zoomed waveform (+/− and wheel). Pinned to the
+   bottom-right corner so they don't collide with the centered playhead. */
+.player-zoom-controls {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: flex;
+  gap: 4px;
+}
+
+.player-zoom-btn {
+  width: calc(var(--ui-text-size) * 1.57);
+  height: calc(var(--ui-text-size) * 1.57);
+  padding: 0;
+  background: var(--bg-3);
+  color: var(--text-dim);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: var(--ui-text-size);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.player-zoom-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.player-zoom-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.player-zoom-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .player-info {
   display: flex;
   align-items: center;

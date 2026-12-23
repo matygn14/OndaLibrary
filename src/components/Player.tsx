@@ -403,8 +403,11 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
   const [scrubbing, setScrubbing] = useState(false);
   const scrubbingRef = useRef(false);
   const lastScrubSeekRef = useRef(0);
-  // Seconds of track shown across the full width of the zoomed canvas.
-  const ZOOM_WINDOW_SECS = 20;
+  // Zoomed waveform window: seconds of track shown across the zoomed
+  // canvas width. Starts at the classic 20s centered-playhead view; the
+  // user changes it with the +/− buttons or the mouse wheel (zoom stays
+  // centered on the playhead — only the window size changes).
+  const [zoomWindowSecs, setZoomWindowSecs] = useState(20);
 
   // Load track data when trackId or trackData changes
   const loadTrack = useCallback(async (id?: number, trackData?: TrackWithAnalysis) => {
@@ -670,6 +673,29 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
     [positionAtPointer, scrubTo]
   );
 
+  // Zoom the windowed waveform in/out. Each step multiplies/divides by √2
+  // so the playhead-centered view stays smooth; clamped to a minimum of
+  // 1s and the full track duration (zooming out to "full view" shows the
+  // whole track at once — drawWaveformCanvas handles zoomSecs ≥ duration).
+  const changeZoom = useCallback(
+    (dir: 1 | -1) => {
+      setZoomWindowSecs((prev) => {
+        const next = dir === 1 ? prev / Math.SQRT2 : prev * Math.SQRT2;
+        const lo = 1;
+        const hi = Math.max(lo, durationMs / 1000);
+        return Math.min(hi, Math.max(lo, Math.round(next * 100) / 100));
+      });
+    },
+    [durationMs]
+  );
+
+  const handleZoomWheel = useCallback(
+    (e: React.WheelEvent<HTMLDivElement>) => {
+      changeZoom(e.deltaY < 0 ? 1 : -1);
+    },
+    [changeZoom]
+  );
+
   // Sync position from audio engine periodically
   useEffect(() => {
     if (!playing || !track) return;
@@ -723,22 +749,22 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
     return () => ro.disconnect();
   }, [waveform, bandEnergies, waveformColor]);
 
-  // Draw the zoomed waveform: a fixed 20s window centered on the playhead,
-  // so the marker stays at the horizontal center while the track scrolls
-  // left as playback advances.
+  // Draw the zoomed waveform: a user-controlled window centered on the
+  // playhead, so the marker stays at the horizontal center while the track
+  // scrolls left as playback advances.
   useEffect(() => {
     const canvas = zoomWaveformCanvasRef.current;
     if (!canvas || !waveform || waveform.buckets === 0 || waveform.data.length === 0) return;
 
     const posSec = Math.max(0, positionMs) / 1000;
     const redraw = () =>
-      drawWaveformCanvas(canvas, waveform, bandEnergies, waveformColor, ZOOM_WINDOW_SECS, posSec);
+      drawWaveformCanvas(canvas, waveform, bandEnergies, waveformColor, zoomWindowSecs, posSec);
     redraw();
 
     const ro = new ResizeObserver(redraw);
     ro.observe(canvas);
     return () => ro.disconnect();
-  }, [waveform, bandEnergies, waveformColor, positionMs]);
+  }, [waveform, bandEnergies, waveformColor, positionMs, zoomWindowSecs]);
 
   // Calculate beat marker position as percentage
   const getBeatPosition = (beatTime: number, durationMs: number): number => {
@@ -852,7 +878,11 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
         </div>
       </div>
 
-      <div className="player-waveform player-waveform-zoom" ref={zoomWaveformRef}>
+      <div
+        className="player-waveform player-waveform-zoom"
+        ref={zoomWaveformRef}
+        onWheel={handleZoomWheel}
+      >
         <canvas
           ref={zoomWaveformCanvasRef}
           className="player-waveform-canvas"
@@ -860,6 +890,29 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
         />
         {/* Centered playhead marker — content scrolls, marker stays put. */}
         <div className="player-zoom-playhead" aria-hidden="true" />
+        {/* User-controlled zoom: wheel over the waveform, or ± buttons. */}
+        <div className="player-zoom-controls">
+          <button
+            type="button"
+            className="player-zoom-btn"
+            aria-label="Alejar zoom"
+            title={`Ventana: ${zoomWindowSecs.toFixed(1)} s`}
+            onClick={() => changeZoom(-1)}
+            disabled={zoomWindowSecs >= Math.max(1, durationMs / 1000)}
+          >
+            −
+          </button>
+          <button
+            type="button"
+            className="player-zoom-btn"
+            aria-label="Acercar zoom"
+            title={`Ventana: ${zoomWindowSecs.toFixed(1)} s`}
+            onClick={() => changeZoom(1)}
+            disabled={zoomWindowSecs <= 1}
+          >
+            +
+          </button>
+        </div>
       </div>
 
       {/* Debug window */}
