@@ -24,6 +24,8 @@ pub fn run_migrations(conn: &mut Connection) -> AppResult<()> {
         M::up(include_str!("migrations/008_band_energy.sql")),
         // Migration 9: Store Camelot wheel code and key mode alongside analysis key
         M::up(include_str!("migrations/009_analysis_key_mode.sql")),
+        // Migration 10: Beat grids table (anchor-based, Rekordbox-compatible)
+        M::up(include_str!("migrations/0010_grids.sql")),
     ]);
 
     migrations
@@ -94,5 +96,6 @@ mod tests {
         assert!(tables.contains(&"cue_points".to_string()));
         assert!(tables.contains(&"analysis".to_string()));
         assert!(tables.contains(&"export_jobs".to_string()));
+        assert!(tables.contains(&"grids".to_string()));
     }
 }
