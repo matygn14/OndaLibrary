@@ -157,7 +157,8 @@ function drawWaveformCanvas(
   be: BandEnergies | null,
   color: WaveformColor,
   zoomSecs = 0,
-  positionSecs = 0
+  positionSecs = 0,
+  beatGrid?: BeatGrid | null
 ) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -348,6 +349,72 @@ function drawWaveformCanvas(
     for (let x = 0; x < width; x++) {
       const [cx, yMin, h] = colRect(x);
       ctx.fillRect(cx, yMin, 1, h);
+    }
+  }
+
+  // Draw beat grid overlay if provided (zoomed waveform only)
+  if (beatGrid && beatGrid.beats && beatGrid.beats.length > 0) {
+    // Determine downbeats by beat number (every 4th beat in 4/4 time)
+    // This is more reliable than matching against downbeats array which may have different offsets
+    const isDownbeat = (beatIndex: number) =>
+      (beatIndex % 4) === 0;
+
+    const beatColor = (beatIndex: number) =>
+      isDownbeat(beatIndex) ? "#ff4444" : "#6e7685"; // red for downbeats, gray for others
+
+    const beatLineWidth = 1;
+    const triangleSize = 4;
+
+    // Account for first_beat_offset if beats are relative to it
+    const beatOffset = beatGrid.first_beat_offset ?? 0;
+
+    for (let i = 0; i < beatGrid.beats.length; i++) {
+      const beatTime = beatGrid.beats[i];
+      if (beatTime === undefined) continue;
+      // Apply offset if the beats are relative to first_beat_offset
+      const absoluteBeatTime = beatTime + beatOffset;
+      let pixelX: number;
+      if (zoomSecs > 0 && duration_secs > 0) {
+        // Zoomed mode: invert tAtX to get pixel X from beat time
+        // tAtX(x) = positionSecs - zoomSecs/2 + (x/width) * zoomSecs
+        // So pixelX = ((beatTime - positionSecs + zoomSecs/2) / zoomSecs) * width
+        pixelX = ((absoluteBeatTime - positionSecs + zoomSecs / 2) / zoomSecs) * width;
+      } else {
+        // Full width mode: x = (beatTime / duration_secs) * width
+        pixelX = (absoluteBeatTime / duration_secs) * width;
+      }
+
+      // Clamp to canvas
+      pixelX = Math.max(0, Math.min(width, pixelX));
+
+      const yTop = 0;
+      const yBottom = height;
+
+      // Draw the vertical line
+      ctx.strokeStyle = beatColor(i);
+      ctx.lineWidth = beatLineWidth;
+      ctx.beginPath();
+      ctx.moveTo(pixelX, yTop);
+      ctx.lineTo(pixelX, yBottom);
+      ctx.stroke();
+
+      // Draw triangle at top (pointing UP)
+      ctx.fillStyle = beatColor(i);
+      ctx.beginPath();
+      ctx.moveTo(pixelX, yTop + triangleSize);
+      ctx.lineTo(pixelX - triangleSize, yTop);
+      ctx.lineTo(pixelX + triangleSize, yTop);
+      ctx.closePath();
+      ctx.fill();
+
+      // Draw triangle at bottom (pointing DOWN)
+      ctx.fillStyle = beatColor(i);
+      ctx.beginPath();
+      ctx.moveTo(pixelX, yBottom - triangleSize);
+      ctx.lineTo(pixelX - triangleSize, yBottom);
+      ctx.lineTo(pixelX + triangleSize, yBottom);
+      ctx.closePath();
+      ctx.fill();
     }
   }
 }
@@ -824,12 +891,13 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
 
   // Draw the full-width track waveform. Re-draws on color/data changes and
   // on resize (DPR-aware sizing needs the live canvas width).
+  // Beat grid is NOT drawn on the full-width overview.
   useEffect(() => {
     const canvas = waveformCanvasRef.current;
     if (!canvas || !waveform || waveform.buckets === 0 || waveform.data.length === 0) return;
 
     const redraw = () =>
-      drawWaveformCanvas(canvas, waveform, bandEnergies, waveformColor);
+      drawWaveformCanvas(canvas, waveform, bandEnergies, waveformColor, 0, 0);
     redraw();
 
     const ro = new ResizeObserver(redraw);
@@ -846,13 +914,13 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
 
     const posSec = Math.max(0, positionMs) / 1000;
     const redraw = () =>
-      drawWaveformCanvas(canvas, waveform, bandEnergies, waveformColor, zoomWindowSecs, posSec);
+      drawWaveformCanvas(canvas, waveform, bandEnergies, waveformColor, zoomWindowSecs, posSec, beatGrid);
     redraw();
 
     const ro = new ResizeObserver(redraw);
     ro.observe(canvas);
     return () => ro.disconnect();
-  }, [waveform, bandEnergies, waveformColor, positionMs, zoomWindowSecs]);
+  }, [waveform, bandEnergies, waveformColor, positionMs, zoomWindowSecs, beatGrid]);
 
   // Calculate beat marker position as percentage
   const getBeatPosition = (beatTime: number, durationMs: number): number => {

@@ -42,13 +42,14 @@ impl Default for BeatGridConfig {
 pub fn generate_beatgrid(
     onsets: &[f64],
     bpm: f32,
+    track_duration: f64,
     config: &BeatGridConfig,
     handle: &AnalysisHandle,
 ) -> AppResult<BeatGrid> {
     handle.set_progress(0.1);
     handle.set_stage(AnalysisStage::GeneratingBeatgrid);
 
-    if onsets.is_empty() {
+    if onsets.is_empty() || track_duration <= 0.0 {
         return Ok(BeatGrid {
             beats: Vec::new(),
             downbeats: Vec::new(),
@@ -81,10 +82,10 @@ pub fn generate_beatgrid(
 
     let (beats, downbeats, beat_details, anchors) = if config.variable_tempo {
         // Dynamic mode: anchor-based variable tempo grid
-        generate_variable_beatgrid(first_beat, onsets, bpm, config, handle)?
+        generate_variable_beatgrid(first_beat, onsets, bpm, track_duration, config, handle)?
     } else {
         // Normal mode: constant tempo with legacy reconciliation
-        generate_constant_beatgrid(onsets, bpm, first_beat, config, handle)?
+        generate_constant_beatgrid(onsets, bpm, first_beat, track_duration, config, handle)?
     };
 
     handle.set_progress(0.9);
@@ -116,20 +117,14 @@ fn generate_constant_beatgrid(
     onsets: &[f64],
     bpm: f32,
     first_beat: f64,
+    track_duration: f64,
     config: &BeatGridConfig,
     handle: &AnalysisHandle,
 ) -> AppResult<BeatGridResult> {
     let beat_interval = 60.0 / bpm as f64;
 
-    // Generate regular beat grid
-    let beats = generate_regular_grid(
-        first_beat,
-        beat_interval,
-        onsets
-            .last()
-            .copied()
-            .unwrap_or(first_beat + beat_interval * config.max_beats as f64),
-    );
+    // Generate regular beat grid covering the entire track duration
+    let beats = generate_regular_grid(first_beat, beat_interval, track_duration);
 
     handle.set_progress(0.5);
 
@@ -187,6 +182,7 @@ fn generate_variable_beatgrid(
     first_beat: f64,
     onsets: &[f64],
     _initial_bpm: f32,
+    track_duration: f64,
     config: &BeatGridConfig,
     handle: &AnalysisHandle,
 ) -> AppResult<BeatGridResult> {
@@ -194,7 +190,7 @@ fn generate_variable_beatgrid(
     let mut anchors = Vec::new();
     let mut current_time = first_beat;
     let mut beat_index = 0;
-    let max_time = onsets.last().copied().unwrap_or(first_beat + 300.0);
+    let max_time = track_duration;
 
     // Initial tempo estimate from first few onsets
     let mut current_bpm = estimate_local_tempo(onsets, first_beat, 0);
@@ -354,13 +350,25 @@ fn estimate_first_beat(onsets: &[f64], beat_interval: f64) -> f64 {
     best_onset
 }
 
-/// Generate regular beat grid
+/// Generate regular beat grid covering the entire track [0, end_time]
+/// Uses first_beat as a reference to determine grid phase, then extends in both directions
 fn generate_regular_grid(first_beat: f64, beat_interval: f64, end_time: f64) -> Vec<f64> {
     let mut beats = Vec::new();
-    let mut time = first_beat;
+
+    // Calculate the grid phase from first_beat: the time of beat #0 (at or before t=0)
+    // This is the remainder when first_beat is divided by beat_interval
+    let phase = first_beat % beat_interval;
+
+    // Generate beats starting from the first beat at or after t=0
+    let mut time = phase;
+    if time < 0.0 {
+        time += beat_interval;
+    }
 
     while time < end_time {
-        beats.push(time);
+        if time >= 0.0 {
+            beats.push(time);
+        }
         time += beat_interval;
     }
 
@@ -452,7 +460,7 @@ mod tests {
     #[test]
     fn beatgrid_with_empty_onsets_is_empty() {
         let handle = AnalysisHandle::new(0);
-        let grid = generate_beatgrid(&[], 128.0, &BeatGridConfig::default(), &handle).unwrap();
+        let grid = generate_beatgrid(&[], 128.0, 60.0, &BeatGridConfig::default(), &handle).unwrap();
         assert!(grid.beats.is_empty());
         assert!(grid.downbeats.is_empty());
         assert!(grid.anchors.is_empty());
@@ -464,7 +472,7 @@ mod tests {
     fn beatgrid_with_regular_onsets_produces_beats() {
         let onsets: Vec<f64> = (0..200).map(|i| i as f64 * 0.5).collect();
         let handle = AnalysisHandle::new(0);
-        let grid = generate_beatgrid(&onsets, 120.0, &BeatGridConfig::default(), &handle).unwrap();
+        let grid = generate_beatgrid(&onsets, 120.0, 100.0, &BeatGridConfig::default(), &handle).unwrap();
         assert!(grid.beats.len() >= 10, "beats: {}", grid.beats.len());
         assert!(
             grid.downbeats.len() >= 2,
@@ -499,7 +507,7 @@ mod tests {
             ..Default::default()
         };
         let handle = AnalysisHandle::new(0);
-        let grid = generate_beatgrid(&onsets, 120.0, &config, &handle).unwrap();
+        let grid = generate_beatgrid(&onsets, 120.0, 60.0, &config, &handle).unwrap();
 
         // Should have multiple anchors due to tempo change
         assert!(

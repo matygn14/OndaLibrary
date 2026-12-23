@@ -397,6 +397,7 @@ fn run_analysis_job(
     let beatgrid = generate_beatgrid(
         &bpm_result.onsets,
         bpm_result.bpm,
+        duration_secs,
         &beatgrid_config,
         &handle,
     )?;
