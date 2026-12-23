@@ -142,6 +142,8 @@ pub struct AnalysisConfig {
     pub beatgrid_max_beats: usize,
     /// Enable variable tempo analysis (Rekordbox Dynamic mode)
     pub variable_tempo: bool,
+    /// Rekordbox-style exact tempo detection (tolerates beat breakdowns)
+    pub exact_tempo_detection: bool,
 }
 
 impl Default for AnalysisConfig {
@@ -155,6 +157,7 @@ impl Default for AnalysisConfig {
             beatgrid_min_beats: 4,
             beatgrid_max_beats: 1024,
             variable_tempo: false,
+            exact_tempo_detection: true,
         }
     }
 }

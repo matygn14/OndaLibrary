@@ -496,6 +496,7 @@ impl From<&AnalysisConfig> for crate::analysis::bpm::BpmConfig {
             onset_threshold: config.onset_threshold,
             sample_rate: 48000,
             variable_tempo: config.variable_tempo,
+            exact_tempo_detection: config.exact_tempo_detection,
         }
     }
 }
