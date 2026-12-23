@@ -416,9 +416,6 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
   const zoomPanningRef = useRef(false);
   const zoomPanRef = useRef<{ x: number; target: number; id: number } | null>(null);
   const lastPanSeekRef = useRef(0);
-  // Panning moves 4× slower than the cursor so the slide feels controlled
-  // instead of zooming through the track.
-  const ZOOM_PAN_SENSITIVITY = 0.25;
 
   // Load track data when trackId or trackData changes
   const loadTrack = useCallback(async (id?: number, trackData?: TrackWithAnalysis) => {
@@ -744,7 +741,7 @@ export default function Player({ trackId, trackData, debugEnabled = false }: Pla
       const target = Math.max(
         0,
         Math.min(
-          Math.round(pan.target - dx * ZOOM_PAN_SENSITIVITY * zoomSecsPerPx() * 1000),
+          Math.round(pan.target - dx * zoomSecsPerPx() * 1000),
           durationMs
         )
       );
